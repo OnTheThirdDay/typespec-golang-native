@@ -1,0 +1,35 @@
+# Creates the GitHub Release of published release tags (tools/github-release.mjs). The Release
+# workflow calls it after publishing. Run it by hand (Actions → GitHub Release → Run workflow) to
+# create releases for earlier tags; tags that already have a release are skipped.
+name: GitHub Release
+on:
+  workflow_call:
+    inputs:
+      tags:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: Release tags separated by spaces, e.g. typespec-go-v0.1.0 typespec-structured-output-v0.1.0
+        type: string
+        required: true
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the tags and the changelogs at each tag
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Create GitHub releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ inputs.tags }}
+        run: |
+          read -ra tags <<< "$TAGS"
+          node tools/github-release.mjs "${tags[@]}"

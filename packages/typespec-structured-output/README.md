@@ -1,5 +1,7 @@
 # @onthethirdday/typespec-structured-output
 
+[![npm](https://img.shields.io/npm/v/@onthethirdday/typespec-structured-output)](https://www.npmjs.com/package/@onthethirdday/typespec-structured-output)
+
 A language-independent TypeSpec emitter that produces JSON Schemas for
 [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
 The schemas are **structurally identical, including key order**, to what Pydantic v2 plus the

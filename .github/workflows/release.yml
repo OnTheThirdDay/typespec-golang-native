@@ -2,7 +2,8 @@
 #   typespec-go-v<version>                 -> @onthethirdday/typespec-go
 #   typespec-structured-output-v<version>  -> @onthethirdday/typespec-structured-output
 # See RELEASING.md. Publishing uses npm trusted publishing (OIDC) with provenance; the publish job
-# runs in the "npm-publish" environment, which should require a reviewer's approval.
+# runs in the "npm-publish" environment, which should require a reviewer's approval. After
+# publishing, the GitHub Release of the tag is created with its changelog section.
 name: Release
 on:
   push:
@@ -83,3 +84,11 @@ jobs:
         # to token authentication. To bootstrap a package npm does not know yet, see RELEASING.md.
         # "./" makes npm read a file path; "package/<file>.tgz" would be a GitHub owner/repo spec.
         run: npm publish ./package/*.tgz --access public --provenance --tag "${{ needs.verify.outputs.dist-tag }}"
+
+  github-release:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/github-release.yml
+    with:
+      tags: ${{ github.ref_name }}

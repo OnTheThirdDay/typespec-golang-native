@@ -1,5 +1,7 @@
 # @onthethirdday/typespec-go
 
+[![npm](https://img.shields.io/npm/v/@onthethirdday/typespec-go)](https://www.npmjs.com/package/@onthethirdday/typespec-go)
+
 A TypeSpec emitter that generates native Go: data models with JSON (and XML) serialization,
 defaults and validation, plus a complete strict HTTP server on `net/http`. It consumes the
 TypeSpec semantic model and the official `@typespec/http` APIs directly; OpenAPI is never used

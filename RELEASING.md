@@ -37,7 +37,15 @@ Prereleases (`0.2.0-rc.1`) are published under the npm dist-tag `next`, releases
    environment. Approve it in the workflow run on GitHub.
 
 The published tarball is the one the workflow tested. It is published with npm provenance, which
-links it to the workflow run and the commit.
+links it to the workflow run and the commit. After publishing, the workflow creates the GitHub
+Release of the tag (titled `<package> <version>`, with the changelog section, the install
+command and the npm link).
+
+To create GitHub Releases for tags published earlier, run the
+[GitHub Release workflow](.github/workflows/github-release.yml) by hand (Actions → GitHub Release
+→ Run workflow) with the tags separated by spaces. It skips tags that already have a release and
+refuses versions that are not on npm. `node tools/github-release.mjs <tag>... --dry-run` shows
+the notes locally.
 
 ## One-time setup
 
