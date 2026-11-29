@@ -1,5 +1,5 @@
 import "@typespec/http";
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 @structuredOutput

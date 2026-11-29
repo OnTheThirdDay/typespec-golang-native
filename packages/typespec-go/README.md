@@ -1,18 +1,34 @@
-# typespec-go
+# @onthethirdday/typespec-go
 
 A TypeSpec emitter that generates native Go: data models with JSON (and XML) serialization,
 defaults and validation, plus a complete strict HTTP server on `net/http`. It consumes the
 TypeSpec semantic model and the official `@typespec/http` APIs directly; OpenAPI is never used
 as an intermediate representation.
 
+## Installation
+
+```sh
+npm install --save-dev @onthethirdday/typespec-go @typespec/compiler@~1.18.0 @typespec/http@~1.18.0
+```
+
+`@typespec/compiler` and `@typespec/http` are required peer dependencies (TypeSpec 1.18, Node.js
+≥ 22). `@typespec/versioning`, `@typespec/xml`, `@typespec/streams`, `@typespec/events` and
+`@typespec/sse` are optional peers; install the ones your specification imports. Building the
+generated code needs Go ≥ 1.24.
+
 ```yaml
 # tspconfig.yaml
-emit: [typespec-go]
+emit:
+  - "@onthethirdday/typespec-go"
 options:
-  typespec-go:
+  "@onthethirdday/typespec-go":
     module: example.com/svc/api          # Go import path of the output directory (required)
     emitter-output-dir: "{project-root}/api"
 ```
+
+The package name starts with `@`, so YAML keys and list entries must be quoted. Without
+`emitter-output-dir`, output goes to `tsp-output/@onthethirdday/typespec-go`. Diagnostics are
+reported as `@onthethirdday/typespec-go/<code>`.
 
 Generated files: `models.go`, `server.go` (when the program has HTTP operations) and `tsgo/`, a
 small vendored runtime that depends only on the Go standard library (Go ≥ 1.24).
@@ -34,7 +50,7 @@ small vendored runtime that depends only on the Go standard library (Go ≥ 1.24
 | `integer-type` | `arbitrary-precision` | Go type of `integer`: `arbitrary-precision` (`tsgo.Integer`) or `int64`. With `int64`, values outside int64 are rejected when decoding (never rounded, truncated or wrapped), and defaults outside int64 or bounds that no int64 satisfies fail the compilation. |
 | `invisible-properties` | `unknown` | Properties a lifecycle visibility excludes from a payload (a read-only `id` in a create request): `unknown` treats them as undeclared, so closed models and `unknown-properties: reject` reject them; `ignore` accepts and discards them. See [Visibility and undeclared properties](#visibility-and-undeclared-properties). |
 | `export-contract` | `false` | Also write `typespec-go-contract.json`, so that other packages can import this package's declarations (option `external`); enums and scalars then also implement `encoding.TextMarshaler`. |
-| `external` | — | TypeSpec namespaces or types provided by separately generated packages, mapped to the package's output directory or its contract (relative to the project root). In `tspconfig.yaml` (which rejects dotted keys) use a list `[{ name: Shop.Common, path: ../common/tsp-output/typespec-go }]` or nested objects `{ Shop: { Common: ../common/… } }`; `--option typespec-go.external.Shop.Common=…` produces the nested form; programmatic callers may use `{ "Shop.Common": "…" }`. See [Shared packages](#shared-packages). |
+| `external` | — | TypeSpec namespaces or types provided by separately generated packages, mapped to the package's output directory or its contract (relative to the project root). In `tspconfig.yaml` (which rejects dotted keys) use a list `[{ name: Shop.Common, path: ../common/tsp-output/@onthethirdday/typespec-go }]` or nested objects `{ Shop: { Common: ../common/… } }`; `--option @onthethirdday/typespec-go.external.Shop.Common=…` produces the nested form; programmatic callers may use `{ "Shop.Common": "…" }`. See [Shared packages](#shared-packages). |
 | `exclude` | — | TypeSpec namespaces (with sub-namespaces) or types not generated in Go, while other emitters still see them. A generated declaration or operation that uses an excluded one is an error (`excluded-declaration`); so is a name that matches nothing. |
 | `validation-hooks` | `false` | Validation of models, named arrays, unions and custom scalars also calls `ValidateExtension(v *tsgo.Validator)` when the application declares it for that type in the generated package. See [Errors and application checks](#errors-and-application-checks). |
 | `float-format` | `shortest` | JSON text of `float32`/`float64`: `shortest` (Go: `1`, `1e-05`), `pydantic` (pydantic-core's `model_dump_json`: `1.0`, `-0.0`, `0.00001`, `1000000000000000.0`, `1e+16`, `1.5e-7`) or `python-repr` (Python's `json.dumps`, i.e. `float.__repr__`: `1.0`, `-0.0`, `0.0001`, `1e-05`, `1.5e-07`, `1e+16`, `5e-324`). Verified byte for byte against the pinned Pydantic and against CPython (3,000 values: rounding, both exponent thresholds, subnormal and extreme values, random bit patterns). `float32` values are written from their shortest float32 digits. Decoding is unchanged. |
@@ -109,14 +125,14 @@ one generated Go package for them, instead of generating copies:
 ```yaml
 # common/tspconfig.yaml (main.tsp imports the shared .tsp files)
 options:
-  typespec-go: { module: example.com/shared, export-contract: true }
+  "@onthethirdday/typespec-go": { module: example.com/shared, export-contract: true }
 # orders/tspconfig.yaml (main.tsp imports the same shared .tsp files)
 options:
-  typespec-go:
+  "@onthethirdday/typespec-go":
     module: example.com/orders
     runtime: import
     runtime-module: example.com/shared/tsgo      # the shared package's runtime
-    external: { Shop.Common: ../common/tsp-output/typespec-go }
+    external: { Shop.Common: ../common/tsp-output/@onthethirdday/typespec-go }
 ```
 
 * **Mapping.** A key is a namespace (with its sub-namespaces) or a single type; the most specific

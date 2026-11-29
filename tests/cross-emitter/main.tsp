@@ -1,5 +1,5 @@
-import "typespec-go";
-import "typespec-structured-output";
+import "@onthethirdday/typespec-go";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 /** Facts extracted from a text (shared by both emitters). */

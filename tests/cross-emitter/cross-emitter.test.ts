@@ -393,7 +393,7 @@ func TestEmptyRecords(t *testing.T) {
 });
 
 it("exercises the documented binary32 rounding and overflow boundary of a Pydantic number", async () => {
-  const src = 'import "typespec-structured-output"; using StructuredOutput; @structuredOutput model Reading { x: float32; }';
+  const src = 'import "@onthethirdday/typespec-structured-output"; using StructuredOutput; @structuredOutput model Reading { x: float32; }';
   const so = await emitStructuredOutput(src, {}, "cross-float32");
   expect(so.diagnostics.filter(d => d.severity === "error")).toEqual([]);
   const validate = new Ajv2020().compile(so.files["Reading.json"] as Schema);
@@ -423,7 +423,7 @@ func TestBinary32Boundary(t *testing.T) {
 });
 
 it("keeps nested null alternatives and removes uninhabited alternatives from spread indexers", async () => {
-  const src = `import "typespec-structured-output"; using StructuredOutput;
+  const src = `import "@onthethirdday/typespec-structured-output"; using StructuredOutput;
     model Base { id: string; ...Record<never>; } model Spread { ...Base; ...Record<string>; }
     alias Maybe = (string | null) | never;
     @structuredOutput model Mixed { value: Maybe | int32; extras: Spread; }`;
@@ -475,7 +475,7 @@ it("preserves recursion, bounds and generic identity for named collections", asy
   ];
   for (const { value, valid } of cases) expect(validate(value)).toBe(valid);
   const openai = await emitStructuredOutput(src, {}, "cross-recursive-profile");
-  expect(openai.diagnostics.map(d => d.code)).toContain("typespec-structured-output/target-incompatible");
+  expect(openai.diagnostics.map(d => d.code)).toContain("@onthethirdday/typespec-structured-output/target-incompatible");
   expect(openai.files).toEqual({});
   const go = await generateGoPackage(src, "cross-recursive-collections", { "ordered-records": true });
   expect(go.diagnostics.map(d => d.message)).toEqual([]);

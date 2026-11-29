@@ -1,5 +1,5 @@
 import "@typespec/http";
-import "typespec-go";
+import "@onthethirdday/typespec-go";
 using Http;
 
 @service(#{ title: "Widget service" })

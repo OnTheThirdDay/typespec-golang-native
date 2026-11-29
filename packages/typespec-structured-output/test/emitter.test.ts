@@ -7,7 +7,7 @@ import { nestingDepth, validateProfile } from "../src/profile.js";
 import { toStrictJsonSchema } from "../src/strict.js";
 import type { JsonObject } from "../src/json.js";
 
-const H = `import "typespec-structured-output";\nusing StructuredOutput;\n`;
+const H = `import "@onthethirdday/typespec-structured-output";\nusing StructuredOutput;\n`;
 
 describe("emitter behaviour", () => {
   it("is deterministic", async () => {
@@ -25,9 +25,9 @@ describe("emitter behaviour", () => {
     mkdirSync(dir, { recursive: true });
     const run = async (code: string) => {
       writeFileSync(join(dir, "main.tsp"), code);
-      return compile(NodeHost, join(dir, "main.tsp"), { outputDir: join(dir, "out"), emit: ["typespec-structured-output"] });
+      return compile(NodeHost, join(dir, "main.tsp"), { outputDir: join(dir, "out"), emit: ["@onthethirdday/typespec-structured-output"] });
     };
-    const out = join(dir, "out", "typespec-structured-output");
+    const out = join(dir, "out", "@onthethirdday", "typespec-structured-output");
     await run(`${H}@structuredOutput model Ok { a: string; }`);
     expect(readdirSync(out).sort()).toEqual([".structured-output-manifest.json", "Ok.json"]);
     const p = await run(`${H}@structuredOutput model Ok { a?: string; }`);
@@ -105,11 +105,11 @@ describe("emitter behaviour", () => {
 
   it("rejects root names that are not portable file names, case-insensitively unique", async () => {
     const reserved = await emitStructuredOutput(`${H}@structuredOutput("con") model R { x: string; }`, {}, "root-reserved");
-    expect(reserved.diagnostics.map((d) => d.code)).toContain("typespec-structured-output/invalid-root");
+    expect(reserved.diagnostics.map((d) => d.code)).toContain("@onthethirdday/typespec-structured-output/invalid-root");
     expect(reserved.files).toEqual({});
     // "A.json" and "a.json" are the same file on case-insensitive file systems.
     const clash = await emitStructuredOutput(`${H}@structuredOutput("Shape") model A { x: string; } @structuredOutput("shape") model B { y: string; }`, {}, "root-case");
-    expect(clash.diagnostics.map((d) => d.code)).toContain("typespec-structured-output/duplicate-root-name");
+    expect(clash.diagnostics.map((d) => d.code)).toContain("@onthethirdday/typespec-structured-output/duplicate-root-name");
   });
 
   it("never allows default-values emit to bypass either OpenAI profile", async () => {
@@ -270,19 +270,19 @@ describe("committed reference metadata", () => {
 describe("@schemaName and @defaultFactory", () => {
   it("rejects schema names that are not Python identifiers", async () => {
     const r = await emitStructuredOutput(`${H}@schemaName("Not-A-Name") @structuredOutput model M { a: string; }`, {}, "schema-name-invalid");
-    expect(r.diagnostics.map((d) => d.code)).toContain("typespec-structured-output/invalid-schema-name");
+    expect(r.diagnostics.map((d) => d.code)).toContain("@onthethirdday/typespec-structured-output/invalid-schema-name");
     expect(r.files).toEqual({});
   });
 
   it("requires a default value for @defaultFactory", async () => {
     const r = await emitStructuredOutput(`${H}@structuredOutput model M { @defaultFactory a?: string[]; }`, { "target-profile": "none" }, "default-factory-missing");
-    expect(r.diagnostics.map((d) => d.code)).toContain("typespec-structured-output/default-factory-without-default");
+    expect(r.diagnostics.map((d) => d.code)).toContain("@onthethirdday/typespec-structured-output/default-factory-without-default");
   });
 
   it("keeps the OpenAI profile's restriction on defaults", async () => {
     // Omitting the keyword must not let a default through a profile that forbids defaults.
     const r = await emitStructuredOutput(`${H}@structuredOutput model M { @defaultFactory a?: string[] = #[]; }`, {}, "default-factory-openai");
-    expect(r.diagnostics.map((d) => d.code)).toContain("typespec-structured-output/default-value");
+    expect(r.diagnostics.map((d) => d.code)).toContain("@onthethirdday/typespec-structured-output/default-value");
     expect(r.files).toEqual({});
     // Requiredness and the strict transformation are unchanged (an optional field becomes required with null in strict mode only via policy).
     const pyd = await emitStructuredOutput(`${H}@structuredOutput model M { @defaultFactory a?: string[] = #[]; b: string; }`, { "target-profile": "none", "default-values": "emit", "schema-mode": "pydantic" }, "default-factory-required");
@@ -320,7 +320,7 @@ describe("root selection (roots, exclude-roots)", () => {
 
   it("still validates excluded roots where they are referenced", async () => {
     const r = await emitStructuredOutput({ "main.tsp": `import "./lib.tsp";\n${H}namespace App { @structuredOutput model Uses { b: Lib.Bad; } }`, "lib.tsp": lib }, { "exclude-roots": ["Lib"] }, "roots-referenced-invalid");
-    expect(r.diagnostics.map((d) => d.code)).toContain("typespec-structured-output/optional-property");
+    expect(r.diagnostics.map((d) => d.code)).toContain("@onthethirdday/typespec-structured-output/optional-property");
     expect(r.files).toEqual({});
   });
 
@@ -359,7 +359,7 @@ describe("root selection (roots, exclude-roots)", () => {
 
   it("checks every explicitly marked root when automatically collecting models", async () => {
     const r = await emitStructuredOutput(H + "@structuredOutput model Bad is string[]; @structuredOutput model Good { x: string; }", { "emit-all-models": true }, "roots-marked-array");
-    expect(r.diagnostics.map(d => d.code)).toContain("typespec-structured-output/invalid-root");
+    expect(r.diagnostics.map(d => d.code)).toContain("@onthethirdday/typespec-structured-output/invalid-root");
     expect(r.files).toEqual({});
   });
 

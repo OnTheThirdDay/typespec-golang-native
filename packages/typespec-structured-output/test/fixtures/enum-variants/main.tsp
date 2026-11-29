@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 enum Priority { low: 1, mid: 2, high: 3 }

@@ -11,7 +11,7 @@ const packageRoot = findPackageRoot(dirname(fileURLToPath(import.meta.url)));
 function findPackageRoot(start: string): string {
   for (let d = start; ; d = dirname(d)) {
     try {
-      if (JSON.parse(readFileSync(join(d, "package.json"), "utf8")).name === "typespec-structured-output") return d;
+      if (JSON.parse(readFileSync(join(d, "package.json"), "utf8")).name === "@onthethirdday/typespec-structured-output") return d;
     } catch {
       // keep searching
     }
@@ -28,7 +28,7 @@ export interface EmitResult {
 
 /**
  * Compiles TypeSpec source with this emitter in a scratch directory inside the package (so that
- * `import "typespec-structured-output"` resolves through the workspace) and returns the outputs.
+ * `import "@onthethirdday/typespec-structured-output"` resolves through the workspace) and returns the outputs.
  */
 export async function emitStructuredOutput(
   code: string | Record<string, string>,
@@ -43,13 +43,14 @@ export async function emitStructuredOutput(
     writeFileSync(join(dir, path), text);
   }
   const outputDir = join(dir, "out");
+  // A fixed directory instead of the default out/<package name>, so that it stays short.
+  const emitted = join(outputDir, "typespec-structured-output");
   const program = await compile(NodeHost, join(dir, "main.tsp"), {
     outputDir,
-    emit: ["typespec-structured-output"],
-    options: { "typespec-structured-output": options as Record<string, unknown> },
+    emit: ["@onthethirdday/typespec-structured-output"],
+    options: { "@onthethirdday/typespec-structured-output": { "emitter-output-dir": emitted, ...options } as Record<string, unknown> },
   });
   const files: Record<string, Json> = {};
-  const emitted = join(outputDir, "typespec-structured-output");
   if (existsSync(emitted)) {
     for (const f of listRecursive(emitted).map((x) => x.replaceAll("\\", "/")).sort()) {
       if (f.endsWith(".json") && f !== MANIFEST) files[f] = parseJson(readFileSync(join(emitted, f), "utf8"));

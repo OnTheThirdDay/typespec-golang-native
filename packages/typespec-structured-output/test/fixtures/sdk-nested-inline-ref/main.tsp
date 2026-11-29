@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 // Port of openai-python tests/lib/test_pydantic.py::test_nested_inline_ref_expansion

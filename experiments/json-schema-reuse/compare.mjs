@@ -36,7 +36,7 @@ for (const c of readdirSync(fixtures)) {
   if (only ? c !== only : !CASES.includes(c)) continue;
   const ref = JSON.parse(readFileSync(join(fixtures, c, "reference.json"), "utf8"));
   const src = readFileSync(join(fixtures, c, "main.tsp"), "utf8")
-    .replace('import "typespec-structured-output";', 'import "@typespec/json-schema";')
+    .replace('import "@onthethirdday/typespec-structured-output";', 'import "@typespec/json-schema";')
     .replace("using StructuredOutput;", "using JsonSchema;")
     .replace(/@structuredOutput\b/g, "");
   const dir = join(work, c);

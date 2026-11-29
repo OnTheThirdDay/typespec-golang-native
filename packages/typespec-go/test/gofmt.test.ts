@@ -64,7 +64,7 @@ it("generates gofmt-clean Go in every layout and configuration", async () => {
       const errors = r.diagnostics.filter(d => d.severity === "error");
       const reason = config["optional-properties"] === "nullable" && nullableRejections.get(fixture);
       if (reason) {
-        expect([...new Set(errors.map(d => d.code))], fixture).toEqual(["typespec-go/unsupported-http"]);
+        expect([...new Set(errors.map(d => d.code))], fixture).toEqual(["@onthethirdday/typespec-go/unsupported-http"]);
         expect(errors.every(d => d.message.endsWith(reason)), fixture).toBe(true);
         expect(r.files.size, fixture).toBe(0);
         continue;

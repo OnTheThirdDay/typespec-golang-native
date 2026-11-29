@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 // A JSON-like value: recursive through both lists and dictionaries.

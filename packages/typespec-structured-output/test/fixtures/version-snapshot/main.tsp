@@ -1,5 +1,5 @@
 import "@typespec/versioning";
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 using Versioning;
 

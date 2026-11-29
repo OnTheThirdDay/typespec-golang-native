@@ -1,6 +1,6 @@
 import "@typespec/http";
-import "typespec-go";
-import "typespec-structured-output";
+import "@onthethirdday/typespec-go";
+import "@onthethirdday/typespec-structured-output";
 using Http;
 using StructuredOutput;
 

@@ -10,7 +10,7 @@ const packageRoot = findPackageRoot(dirname(fileURLToPath(import.meta.url)));
 function findPackageRoot(start: string): string {
   for (let d = start; ; d = dirname(d)) {
     try {
-      if (JSON.parse(readFileSync(join(d, "package.json"), "utf8")).name === "typespec-go") return d;
+      if (JSON.parse(readFileSync(join(d, "package.json"), "utf8")).name === "@onthethirdday/typespec-go") return d;
     } catch {
       // keep searching
     }
@@ -38,12 +38,14 @@ export async function generateGoPackage(code: string | Record<string, string>, n
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   }
+  // A fixed directory instead of the default out/<package name>: shorter paths for generated
+  // packages on Windows, and stable locations for tools that run Go in them.
+  const dir = join(root, "out", "typespec-go");
   const program = await compile(NodeHost, join(root, "main.tsp"), {
     outputDir: join(root, "out"),
-    emit: ["typespec-go"],
-    options: { "typespec-go": { module: "example.com/gen", "emit-go-mod": true, ...options } },
+    emit: ["@onthethirdday/typespec-go"],
+    options: { "@onthethirdday/typespec-go": { "emitter-output-dir": dir, module: "example.com/gen", "emit-go-mod": true, ...options } },
   });
-  const dir = join(root, "out", "typespec-go");
   const files = existsSync(dir) ? listRecursive(dir) : [];
   return { program, diagnostics: program.diagnostics, dir, files };
 }

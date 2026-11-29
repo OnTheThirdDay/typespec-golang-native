@@ -1,8 +1,32 @@
 {
-  "name": "typespec-go",
+  "name": "@onthethirdday/typespec-go",
   "version": "0.1.0",
   "description": "TypeSpec emitter generating native Go (net/http) strict servers, models, serialization, defaults and validation.",
   "license": "MIT",
+  "keywords": [
+    "typespec",
+    "typespec-emitter",
+    "go",
+    "golang",
+    "net/http",
+    "code-generation",
+    "http-server"
+  ],
+  "homepage": "https://github.com/OnTheThirdDay/typespec-golang-native/tree/master/packages/typespec-go#readme",
+  "bugs": {
+    "url": "https://github.com/OnTheThirdDay/typespec-golang-native/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OnTheThirdDay/typespec-golang-native.git",
+    "directory": "packages/typespec-go"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "dist/src/index.js",
   "tspMain": "lib/main.tsp",
@@ -23,6 +47,7 @@
     "runtime/uri/LICENSE.ogen",
     "runtime/uri/UPSTREAM-README.md",
     "README.md",
+    "CHANGELOG.md",
     "THIRD_PARTY_NOTICES.md",
     "LICENSE"
   ],

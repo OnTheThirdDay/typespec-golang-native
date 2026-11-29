@@ -31,7 +31,7 @@ describe("pydantic reference fixtures", () => {
     if (expectedDiags) {
       it(`${c}: reports diagnostics and emits nothing`, async () => {
         const { diagnostics, files } = await emitStructuredOutput(code, options, `fx-${c}`);
-        const codes = diagnostics.map((d) => d.code.replace(/^typespec-structured-output\//, ""));
+        const codes = diagnostics.map((d) => d.code.replace(/^@onthethirdday\/typespec-structured-output\//, ""));
         for (const e of expectedDiags) expect(codes).toContain(e.code);
         if (expectedDiags.some((e) => (e.severity ?? "error") === "error")) expect(Object.keys(files)).toEqual([]);
       });

@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { generateGoPackage, gofmtList, runGo } from "../src/testing/index.js";
 
 const SPEC = `import "@typespec/http";
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using Http;
 using StructuredOutput;
 
@@ -35,14 +35,14 @@ describe("exclude", () => {
     writeFileSync(join(root, "main.tsp"), SPEC);
     const program = await compile(NodeHost, join(root, "main.tsp"), {
       outputDir: join(root, "out"),
-      emit: ["typespec-go", "typespec-structured-output"],
+      emit: ["@onthethirdday/typespec-go", "@onthethirdday/typespec-structured-output"],
       options: {
-        "typespec-go": { module: "example.com/gen", "emit-go-mod": true, exclude: ["Prompts", "Api.Audit"], "export-contract": true },
-        "typespec-structured-output": { "emit-all-models": true, "target-profile": "none", "optional-properties": "nullable" },
+        "@onthethirdday/typespec-go": { module: "example.com/gen", "emit-go-mod": true, exclude: ["Prompts", "Api.Audit"], "export-contract": true },
+        "@onthethirdday/typespec-structured-output": { "emit-all-models": true, "target-profile": "none", "optional-properties": "nullable" },
       },
     });
     expect(program.diagnostics.map((d) => `${d.code}: ${d.message}`)).toEqual([]);
-    const go = join(root, "out", "typespec-go");
+    const go = join(root, "out", "@onthethirdday", "typespec-go");
     const models = readFileSync(join(go, "models.go"), "utf8");
     expect([...models.matchAll(/^type (\w+)/gm)].map((m) => m[1]).sort()).toEqual(["Item"]);
     // Anonymous members of excluded declarations go with them.
@@ -53,7 +53,7 @@ describe("exclude", () => {
     const vet = runGo(go, ["vet", "./..."]);
     expect(vet.ok, vet.output).toBe(true);
     // The Structured Output emitter still sees every declaration.
-    const so = join(root, "out", "typespec-structured-output");
+    const so = join(root, "out", "@onthethirdday", "typespec-structured-output");
     for (const f of ["Suggestion.json", "Scratch.json", "Audit.json", "Item.json"]) expect(existsSync(join(so, f)), f).toBe(true);
   });
 
@@ -62,8 +62,8 @@ describe("exclude", () => {
     ["used-by-operation", ["Api"], /is excluded from Go generation .* uses it/],
   ] as const) {
     it(`rejects exclusions that generated code still references (${name})`, async () => {
-      const r = await generateGoPackage(SPEC.replace('import "typespec-structured-output";\n', "").replace("using StructuredOutput;\n", "").replace("@structuredOutput ", ""), `exclude-${name}`, { exclude: [...exclude] });
-      const d = r.diagnostics.find((x) => x.code === "typespec-go/excluded-declaration");
+      const r = await generateGoPackage(SPEC.replace('import "@onthethirdday/typespec-structured-output";\n', "").replace("using StructuredOutput;\n", "").replace("@structuredOutput ", ""), `exclude-${name}`, { exclude: [...exclude] });
+      const d = r.diagnostics.find((x) => x.code === "@onthethirdday/typespec-go/excluded-declaration");
       expect(d?.message, r.diagnostics.map((x) => x.message).join("\n")).toMatch(message);
       expect(r.files.filter((f) => f.endsWith(".go"))).toEqual([]);
     });

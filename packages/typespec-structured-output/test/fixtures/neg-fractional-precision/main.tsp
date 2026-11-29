@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 // A fractional literal beyond binary64 precision has no Python float equivalent.

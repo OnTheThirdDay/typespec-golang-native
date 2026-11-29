@@ -10,22 +10,49 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), "TypeSpec packed "));
 const npm = (args, cwd) => execFileSync(process.execPath, [process.env.npm_execpath, ...args], { cwd, encoding: "utf8" });
 try {
-  for (const name of ["typespec-go", "typespec-structured-output"]) {
-    const go = name === "typespec-go";
-    const cwd = join(scratch, name);
+  const scope = "@onthethirdday/";
+  // Files every tarball must contain, and the only paths it may contain.
+  const required = {
+    "typespec-go": ["package.json", "README.md", "CHANGELOG.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "lib/main.tsp", "dist/src/index.js", "dist/src/index.d.ts",
+      "runtime/go.mod", "runtime/go.sum", "runtime/uri/LICENSE.ogen", "runtime/uri/UPSTREAM-README.md"],
+    "typespec-structured-output": ["package.json", "README.md", "CHANGELOG.md", "LICENSE", "LICENSE.apache", "THIRD_PARTY_NOTICES.md", "lib/main.tsp",
+      "dist/src/index.js", "dist/src/index.d.ts", "dist/src/testing/index.js"],
+  };
+  const allowed = /^(?:package\.json|README\.md|CHANGELOG\.md|LICENSE(?:\.apache)?|THIRD_PARTY_NOTICES\.md|lib\/[^/]+\.tsp|dist\/src\/.+\.(?:js(?:\.map)?|d\.ts)|runtime\/(?:[^/]+\.go|go\.(?:mod|sum)|uri\/(?:[^/]+\.go|LICENSE\.ogen|UPSTREAM-README\.md)))$/;
+  for (const dir of ["typespec-go", "typespec-structured-output"]) {
+    const name = scope + dir;
+    const go = dir === "typespec-go";
+    const cwd = join(scratch, dir);
     mkdirSync(cwd);
-    const [pack] = JSON.parse(npm(["pack", "--json", "--pack-destination", scratch], resolve(repo, "packages", name)));
+    const source_ = resolve(repo, "packages", dir);
+    const [pack] = JSON.parse(npm(["pack", "--json", "--pack-destination", scratch], source_));
+    const version = JSON.parse(readFileSync(join(source_, "package.json"), "utf8")).version;
+    assert.equal(pack.name, name);
+    assert.equal(pack.version, version);
+    const paths = pack.files.map(f => f.path);
+    for (const f of required[dir]) assert(paths.includes(f), `${name}: ${f} missing from the tarball`);
+    for (const f of paths) assert.match(f, allowed, `${name}: unexpected file ${f} in the tarball`);
+    if (go) assert(paths.some(f => /^runtime\/[^/]+\.go$/.test(f)) && paths.some(f => /^runtime\/uri\/[^/]+\.go$/.test(f)), `${name}: runtime sources missing`);
     const deps = { [name]: "file:../" + pack.filename, "@typespec/compiler": "1.18.0" };
     if (go) deps["@typespec/http"] = "1.18.0";
     writeFileSync(join(cwd, "package.json"), JSON.stringify({ private: true, type: "module", dependencies: deps }));
     npm(["install", "--prefer-offline", "--ignore-scripts", "--no-audit", "--no-fund"], cwd);
-    assert(!existsSync(join(cwd, "node_modules", go ? "typespec-structured-output" : "typespec-go")));
+    const installed = JSON.parse(readFileSync(join(cwd, "node_modules", name, "package.json"), "utf8"));
+    assert.equal(installed.name, name);
+    assert.equal(installed.repository.directory, `packages/${dir}`);
+    assert.equal(installed.publishConfig.access, "public");
+    for (const kind of ["dependencies", "peerDependencies"]) {
+      for (const [dep, range] of Object.entries(installed[kind] ?? {})) assert.doesNotMatch(range, /^(?:file|link|workspace):/, `${name}: ${kind} ${dep}@${range}`);
+    }
+    // The other emitter and the optional peers are not installed with it.
+    assert(!existsSync(join(cwd, "node_modules", scope + (go ? "typespec-structured-output" : "typespec-go"))));
     assert(!existsSync(join(cwd, "node_modules/@typespec/versioning")));
     const source = go ? 'import "@typespec/http";\nusing Http;\n@service namespace Demo;\nmodel Item { n: int32; }\n@route("/item") op read(): Item;\n'
                       : 'using StructuredOutput;\nnamespace Packed;\n@structuredOutput model Item { n: int32; }\n';
     writeFileSync(join(cwd, "main.tsp"), `import "${name}";\n${source}`);
-    const compile = () => execFileSync(process.execPath, [join(cwd, "node_modules/@typespec/compiler/cmd/tsp.js"), "compile", "main.tsp", "--emit", name,
-      ...(go ? ["--option", "typespec-go.module=example.com/packed", "--option", "typespec-go.emit-go-mod=true"] : [])], { cwd, stdio: "pipe" });
+    // The Go consumer is configured as the README shows: a quoted scoped key in tspconfig.yaml.
+    if (go) writeFileSync(join(cwd, "tspconfig.yaml"), `emit:\n  - "${name}"\noptions:\n  "${name}":\n    module: example.com/packed\n    emit-go-mod: true\n`);
+    const compile = () => execFileSync(process.execPath, [join(cwd, "node_modules/@typespec/compiler/cmd/tsp.js"), "compile", "main.tsp", ...(go ? [] : ["--emit", name])], { cwd, stdio: "pipe" });
     compile();
     const out = join(cwd, "tsp-output", name);
     const files = go ? ["models.go", "server.go", "tsgo/LICENSE", "tsgo/uri/LICENSE.ogen", "tsgo/THIRD_PARTY_NOTICES.md"] : ["Item.json"];
@@ -43,8 +70,8 @@ func TestPackedModel(t *testing.T) {
 `);
       execFileSync("go", ["test", "-count=1", "./..."], { cwd: out, env: { ...process.env, GOWORK: "off" }, stdio: "inherit" });
       // Another layout from the installed package: the manifest removes the previous models.go.
-      execFileSync(process.execPath, [join(cwd, "node_modules/@typespec/compiler/cmd/tsp.js"), "compile", "main.tsp", "--emit", name, "--option", "typespec-go.module=example.com/packed",
-        "--option", "typespec-go.emit-go-mod=true", "--option", "typespec-go.file-layout=per-source-file"], { cwd, stdio: "pipe" });
+      execFileSync(process.execPath, [join(cwd, "node_modules/@typespec/compiler/cmd/tsp.js"), "compile", "main.tsp", "--emit", name, "--option", `${name}.module=example.com/packed`,
+        "--option", `${name}.emit-go-mod=true`, "--option", `${name}.file-layout=per-source-file`], { cwd, stdio: "pipe" });
       assert(!existsSync(join(out, "models.go")) && existsSync(join(out, "models.main.go")));
       execFileSync("go", ["test", "-count=1", "./..."], { cwd: out, env: { ...process.env, GOWORK: "off" }, stdio: "inherit" });
     } else {
@@ -54,7 +81,7 @@ func TestPackedModel(t *testing.T) {
       assert.equal(schema.additionalProperties, false);
       assert.equal(schema.properties.n.maximum, 2147483647);
       execFileSync(process.execPath, [join(cwd, "node_modules/@typespec/compiler/cmd/tsp.js"), "compile", "main.tsp", "--emit", name,
-        "--option", "typespec-structured-output.file-layout=per-namespace"], { cwd, stdio: "pipe" });
+        "--option", `${name}.file-layout=per-namespace`], { cwd, stdio: "pipe" });
       assert(!existsSync(join(out, "Item.json")));
       assert.deepEqual(readFileSync(join(out, "packed", "Item.json")), before[0]);
     }

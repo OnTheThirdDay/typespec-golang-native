@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 // Port of openai-python tests/lib/schema_types/query.py (test_most_types)

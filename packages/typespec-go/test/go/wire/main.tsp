@@ -1,5 +1,5 @@
 import "@typespec/http";
-import "typespec-go";
+import "@onthethirdday/typespec-go";
 using Http;
 @service namespace Wire;
 model Form { @encodedName("application/x-www-form-urlencoded","x-y") name: string; ids: int32[]; }

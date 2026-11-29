@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { generateGoPackage } from "../src/testing/index.js";
 
-const H = `import "@typespec/http";\nimport "typespec-go";\nusing Http;\n`;
+const H = `import "@typespec/http";\nimport "@onthethirdday/typespec-go";\nusing Http;\n`;
 
 const INT64_CASES = [
   { name: "int64-default", diag: "invalid-default", message: /9223372036854775808 is outside the int64 range/, code: `${H}model M { a?: integer = 9223372036854775808; }` },
@@ -87,8 +87,8 @@ describe("Go emitter diagnostics (fail closed)", () => {
   for (const c of cases) {
     it(c.name, async () => {
       const r = await generateGoPackage(c.code, `diag-${c.name}`, c.options as any);
-      const ours = r.diagnostics.filter((d) => d.code.startsWith("typespec-go/") || d.severity === "error");
-      const match = ours.find((d) => d.code === `typespec-go/${c.diag}` && (!c.message || c.message.test(d.message)));
+      const ours = r.diagnostics.filter((d) => d.code.startsWith("@onthethirdday/typespec-go/") || d.severity === "error");
+      const match = ours.find((d) => d.code === `@onthethirdday/typespec-go/${c.diag}` && (!c.message || c.message.test(d.message)));
       expect(match, ours.map((d) => `${d.code}: ${d.message}`).join("\n")).toBeDefined();
       expect(match!.target, "diagnostics must point at a declaration").toBeDefined();
       expect(r.files.filter((f) => f.endsWith(".go")), "no output may be written").toEqual([]);
@@ -107,7 +107,7 @@ describe("integer-type: int64 diagnostics are specific to the bounded representa
 
 describe("Structured Output decorators", () => {
   it("do not change Go generation (@schemaName, @defaultFactory)", async () => {
-    const r = await generateGoPackage(`import "typespec-structured-output";
+    const r = await generateGoPackage(`import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 @schemaName("Renamed") model M { @defaultFactory tags?: string[] = #["a"]; }`, "so-decorators");
     expect(r.diagnostics.map((d) => `${d.code}: ${d.message}`)).toEqual([]);
@@ -134,8 +134,8 @@ describe("generation properties", () => {
     const { writeFileSync } = await import("node:fs");
     const root = join(ok.dir, "..", "..");
     writeFileSync(join(root, "main.tsp"), `${H}model M { @pattern("(?=x)") a: string; }`);
-    const p = await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["typespec-go"], options: { "typespec-go": { module: "example.com/gen" } } });
-    expect(p.diagnostics.some((d) => d.code === "typespec-go/unsupported-pattern")).toBe(true);
+    const p = await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["@onthethirdday/typespec-go"], options: { "@onthethirdday/typespec-go": { "emitter-output-dir": ok.dir, module: "example.com/gen" } } });
+    expect(p.diagnostics.some((d) => d.code === "@onthethirdday/typespec-go/unsupported-pattern")).toBe(true);
     expect(existsSync(join(ok.dir, "models.go"))).toBe(false);
     expect(existsSync(join(ok.dir, "tsgo", "codec.go"))).toBe(false);
   });

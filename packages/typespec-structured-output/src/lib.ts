@@ -82,7 +82,7 @@ const optionsSchema: JSONSchemaType<StructuredOutputEmitterOptions> = {
 };
 
 export const $lib = createTypeSpecLibrary({
-  name: "typespec-structured-output",
+  name: "@onthethirdday/typespec-structured-output",
   diagnostics: {
     "unsupported-type": {
       severity: "error",

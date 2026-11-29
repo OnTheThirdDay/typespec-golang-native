@@ -1,7 +1,7 @@
 import "@typespec/http";
 import "@typespec/versioning";
-import "typespec-go";
-import "typespec-structured-output";
+import "@onthethirdday/typespec-go";
+import "@onthethirdday/typespec-structured-output";
 using Http;
 using Versioning;
 using StructuredOutput;

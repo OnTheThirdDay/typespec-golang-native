@@ -1,8 +1,31 @@
 {
-  "name": "typespec-structured-output",
+  "name": "@onthethirdday/typespec-structured-output",
   "version": "0.1.0",
   "description": "TypeSpec emitter producing OpenAI Structured Outputs JSON Schemas with a versioned Pydantic v2 compatibility profile.",
   "license": "MIT",
+  "keywords": [
+    "typespec",
+    "typespec-emitter",
+    "json-schema",
+    "structured-outputs",
+    "openai",
+    "pydantic"
+  ],
+  "homepage": "https://github.com/OnTheThirdDay/typespec-golang-native/tree/master/packages/typespec-structured-output#readme",
+  "bugs": {
+    "url": "https://github.com/OnTheThirdDay/typespec-golang-native/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OnTheThirdDay/typespec-golang-native.git",
+    "directory": "packages/typespec-structured-output"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "dist/src/index.js",
   "tspMain": "lib/main.tsp",
@@ -21,6 +44,7 @@
     "lib/*.tsp",
     "dist/src/**",
     "README.md",
+    "CHANGELOG.md",
     "THIRD_PARTY_NOTICES.md",
     "LICENSE",
     "LICENSE.apache"

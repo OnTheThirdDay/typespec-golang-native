@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 // @defaultFactory: Pydantic `Field(default_factory=...)` writes no schema default; the field

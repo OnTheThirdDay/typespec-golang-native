@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 // Interactions of `...Record<never>` (extra="forbid") with record indexers (extra="allow" with

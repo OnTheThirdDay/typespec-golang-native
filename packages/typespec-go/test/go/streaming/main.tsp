@@ -3,7 +3,7 @@ import "@typespec/http/streams";
 import "@typespec/sse";
 import "@typespec/events";
 import "@typespec/streams";
-import "typespec-go";
+import "@onthethirdday/typespec-go";
 using Http;
 using Http.Streams;
 using SSE;

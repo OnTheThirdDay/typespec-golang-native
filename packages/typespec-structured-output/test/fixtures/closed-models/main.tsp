@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 // `...Record<never>` is TypeSpec's closed object: no property beyond the declared ones. It is

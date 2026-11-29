@@ -126,7 +126,7 @@ func TestIdentity(t *testing.T) {
       const file = join(shared.dir, "..", "..", "invalid-contract.json");
       writeFileSync(file, JSON.stringify(bad === null ? null : { ...contract, ...bad }));
       const r = await generateConsumer("malformed-contract", { external: { "Shop.Common.Money": file } });
-      expect(r.diagnostics.map(d => d.code)).toContain("typespec-go/invalid-option");
+      expect(r.diagnostics.map(d => d.code)).toContain("@onthethirdday/typespec-go/invalid-option");
       expect(r.files).toEqual([]);
     },
   );
@@ -191,12 +191,12 @@ func TestLocalSelection(t *testing.T) {
     writeFileSync(join(root, "main.tsp"), consumer);
     writeFileSync(join(root, "common.tsp"), common);
     const shared_ = relative(root, shared.dir).replaceAll("\\", "/");
-    writeFileSync(join(root, "tspconfig.yaml"), `emit: [typespec-go]\noptions:\n  typespec-go:\n    module: example.com/consumer\n    runtime: import\n    runtime-module: example.com/shared/tsgo\n    external:\n      Shop:\n        Common: ${shared_}\n`);
+    writeFileSync(join(root, "tspconfig.yaml"), `emit: ["@onthethirdday/typespec-go"]\noptions:\n  "@onthethirdday/typespec-go":\n    module: example.com/consumer\n    runtime: import\n    runtime-module: example.com/shared/tsgo\n    external:\n      Shop:\n        Common: ${shared_}\n`);
     const [options, diags] = await resolveCompilerOptions(NodeHost, { entrypoint: join(root, "main.tsp"), cwd: root });
     expect(diags).toEqual([]);
     const program = await compile(NodeHost, join(root, "main.tsp"), { ...options, outputDir: join(root, "out") });
     expect(program.diagnostics.map(d => `${d.code}: ${d.message}`)).toEqual([]);
-    expect(readFileSync(join(root, "out", "typespec-go", "models.go"), "utf8")).toContain('externalRef0 "example.com/shared"');
+    expect(readFileSync(join(root, "out", "@onthethirdday", "typespec-go", "models.go"), "utf8")).toContain('externalRef0 "example.com/shared"');
   });
 
   it("shares ordered records between packages", async () => {
@@ -272,7 +272,7 @@ func TestSharedSelection(t *testing.T) {
     // Genuine conflicts: the consumer writes as null what the shared type omits.
     const conflict = await generateGoPackage(code, "ext-selected-conflict", { ...opts, "response-unset-nullable": ["Data.Row.other"] });
     expect(conflict.diagnostics.map(d => d.message).join("\n")).toMatch(/writes 'Data\.Row\.other' as null when unset, but example\.com\/shared\.Row \(external 'Data\.Row'\) omits it/);
-    expect(conflict.diagnostics.filter(d => d.code === "typespec-go/external-package")).toHaveLength(1);
+    expect(conflict.diagnostics.filter(d => d.code === "@onthethirdday/typespec-go/external-package")).toHaveLength(1);
     expect(conflict.files).toEqual([]);
     const all = await generateGoPackage(code, "ext-selected-conflict-all", { ...opts, "response-unset-nullable": "null" });
     expect(all.diagnostics.map(d => d.message).join("\n")).toMatch(/'Data\.Row\.other' as null when unset/);
@@ -308,7 +308,7 @@ describe("mapping diagnostics", () => {
   for (const c of cases) {
     it(c.name, async () => {
       const r = await generateConsumer(`diag-${c.name}`, c.options, c.sources?.());
-      const match = r.diagnostics.find((d) => d.code === `typespec-go/${c.code}` && c.message.test(d.message));
+      const match = r.diagnostics.find((d) => d.code === `@onthethirdday/typespec-go/${c.code}` && c.message.test(d.message));
       expect(match, r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")).toBeDefined();
       expect(r.files.filter((f) => f.endsWith(".go")), "no output may be written").toEqual([]);
     });

@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 enum Choice { @encodedName("application/json","ok") yes, huge: 9007199254740993 }
 model Inner { @encodedName("application/json","wire") n: integer; }

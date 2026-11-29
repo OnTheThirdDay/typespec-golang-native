@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { directoryNames } from "../src/layout.js";
 import { emitStructuredOutput } from "../src/testing/index.js";
 
-const H = `import "typespec-structured-output";\nusing StructuredOutput;\n`;
+const H = `import "@onthethirdday/typespec-structured-output";\nusing StructuredOutput;\n`;
 const sources: Record<string, string> = {
   "main.tsp": `import "./catalog/products.tsp";\nimport "./catalog/offers.tsp";\nimport "./misc.tsp";\n${H}/** Outside any namespace. */\n@structuredOutput model Settings { verbose: boolean; }\n`,
   "catalog/products.tsp": `${H}namespace Shop.Catalog;\nmodel Money { amount: float64; currency: string; }\n@structuredOutput model Product { name: string; price: Money; parts: Part[]; }\nmodel Part { name: string; sub: Part[]; }\n`,
@@ -73,7 +73,7 @@ describe("file layouts", () => {
     expect(Object.keys(generated.files)).toMatchObject([expect.stringMatching(/^[a-z_0-9]{120}\/R\.json$/)]);
     const invalid = await emitStructuredOutput(`${H}@structuredOutput("${"名".repeat(85)}") model R { ok: boolean; }`,
       { "target-profile": "none" }, "long-root");
-    expect(invalid.diagnostics.map(d => d.code)).toContain("typespec-structured-output/invalid-root");
+    expect(invalid.diagnostics.map(d => d.code)).toContain("@onthethirdday/typespec-structured-output/invalid-root");
     expect(invalid.files).toEqual({});
   });
 
@@ -97,10 +97,10 @@ describe("stale outputs across layouts", () => {
     const root = join(import.meta.dirname, ".tmp", "layout-stale");
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root, { recursive: true });
-    const out = join(root, "out", "typespec-structured-output");
+    const out = join(root, "out", "@onthethirdday", "typespec-structured-output");
     const run = async (main: string, layout: string) => {
       writeFileSync(join(root, "main.tsp"), main);
-      const p = await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["typespec-structured-output"], options: { "typespec-structured-output": { "file-layout": layout } } });
+      const p = await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["@onthethirdday/typespec-structured-output"], options: { "@onthethirdday/typespec-structured-output": { "file-layout": layout } } });
       expect(p.diagnostics.map((d) => d.message)).toEqual([]);
       return Object.keys(rawFiles(out));
     };
@@ -119,7 +119,7 @@ describe("stale outputs across layouts", () => {
     expect(existsSync(join(out, "X.jso"))).toBe(true);
     // A failing compilation removes every schema and the emptied directories.
     writeFileSync(join(root, "main.tsp"), `${H}namespace A { @structuredOutput model X { x?: string; } }\n`);
-    await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["typespec-structured-output"], options: { "typespec-structured-output": { "file-layout": "per-source-file" } } });
+    await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["@onthethirdday/typespec-structured-output"], options: { "@onthethirdday/typespec-structured-output": { "file-layout": "per-source-file" } } });
     expect(Object.keys(rawFiles(out))).toEqual([]);
     expect(existsSync(join(out, "main"))).toBe(false);
   });

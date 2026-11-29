@@ -140,10 +140,10 @@ describe("stale outputs", () => {
     const root = join(import.meta.dirname, ".tmp", "layout-stale");
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root, { recursive: true });
-    const out = join(root, "out", "typespec-go");
+    const out = join(root, "out", "@onthethirdday", "typespec-go");
     const run = async (sources: Record<string, string>, layout: Layout) => {
       for (const [path, text] of Object.entries(sources)) writeFileSync(join(root, path), text);
-      const p = await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["typespec-go"], options: { "typespec-go": { module: "example.com/gen", "file-layout": layout } } });
+      const p = await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["@onthethirdday/typespec-go"], options: { "@onthethirdday/typespec-go": { module: "example.com/gen", "file-layout": layout } } });
       expect(p.diagnostics.map((d) => d.message)).toEqual([]);
       return readdirSync(out).filter((f) => f.endsWith(".go")).sort();
     };
@@ -156,8 +156,8 @@ describe("stale outputs", () => {
     expect(await run(two, "single")).toEqual(["handwritten.go", "models.go"]);
     // A failing compilation removes every generated file and writes nothing.
     writeFileSync(join(root, "main.tsp"), 'import "./b.tsp";\nnamespace A { model X { @pattern("(?=x)") x: string; } }\n');
-    const p = await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["typespec-go"], options: { "typespec-go": { module: "example.com/gen", "file-layout": "per-namespace" } } });
-    expect(p.diagnostics.some((d) => d.code === "typespec-go/unsupported-pattern")).toBe(true);
+    const p = await compile(NodeHost, join(root, "main.tsp"), { outputDir: join(root, "out"), emit: ["@onthethirdday/typespec-go"], options: { "@onthethirdday/typespec-go": { module: "example.com/gen", "file-layout": "per-namespace" } } });
+    expect(p.diagnostics.some((d) => d.code === "@onthethirdday/typespec-go/unsupported-pattern")).toBe(true);
     expect(readdirSync(out).filter((f) => f.endsWith(".go"))).toEqual(["handwritten.go"]);
     expect(existsSync(join(out, "tsgo"))).toBe(true); // directory left, files removed
     expect(readdirSync(join(out, "tsgo")).filter((f) => f.endsWith(".go"))).toEqual([]);

@@ -75,7 +75,7 @@ describe("@typespec/json-schema leaf parity", () => {
   it("agrees on scalar, constraint, literal and default keywords", async () => {
     const official = await officialSchemas();
     const ours = await emitStructuredOutput(
-      `import "typespec-structured-output";\nusing StructuredOutput;\n${MODEL.replace("model Leaf", "@structuredOutput model Leaf")}`,
+      `import "@onthethirdday/typespec-structured-output";\nusing StructuredOutput;\n${MODEL.replace("model Leaf", "@structuredOutput model Leaf")}`,
       { "target-profile": "none", "schema-mode": "pydantic" },
       "oracle-ours",
     );

@@ -1,4 +1,4 @@
-# typespec-structured-output
+# @onthethirdday/typespec-structured-output
 
 A language-independent TypeSpec emitter that produces JSON Schemas for
 [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
@@ -9,8 +9,17 @@ official OpenAI Python SDK send for the equivalent Pydantic model
 [migration notes](../../docs/pydantic-compatibility-profile.md) for output changes from
 version 2). The emitter does not need Python, Go or any other emitter.
 
+## Installation
+
+```sh
+npm install --save-dev @onthethirdday/typespec-structured-output @typespec/compiler@~1.18.0
+```
+
+`@typespec/compiler` is a required peer dependency (TypeSpec 1.18, Node.js ≥ 22).
+`@typespec/versioning` is an optional peer for versioned specifications.
+
 ```tsp
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 /** A calendar event extracted from text. */
@@ -24,10 +33,15 @@ model CalendarEvent {
 ```
 
 ```yaml
-emit: [typespec-structured-output]
+# tspconfig.yaml
+emit:
+  - "@onthethirdday/typespec-structured-output"
 ```
 
-writes `CalendarEvent.json`, ready to use as `text.format.schema` / `response_format.json_schema.schema`.
+writes `CalendarEvent.json` (to `tsp-output/@onthethirdday/typespec-structured-output` unless
+`emitter-output-dir` is set), ready to use as `text.format.schema` / `response_format.json_schema.schema`.
+The package name starts with `@`, so YAML keys and list entries must be quoted. Diagnostics are
+reported as `@onthethirdday/typespec-structured-output/<code>`.
 
 ## Decorator
 

@@ -1,5 +1,5 @@
-import "typespec-go";
-import "typespec-structured-output";
+import "@onthethirdday/typespec-go";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 enum State { high: 9007199254740993, normal: 0 }
 model Counters extends Record<integer> {

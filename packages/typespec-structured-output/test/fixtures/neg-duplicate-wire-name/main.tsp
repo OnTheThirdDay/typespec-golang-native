@@ -1,4 +1,4 @@
-import "typespec-structured-output";
+import "@onthethirdday/typespec-structured-output";
 using StructuredOutput;
 
 // Two properties with the same JSON name: rejected by the TypeSpec compiler itself (the

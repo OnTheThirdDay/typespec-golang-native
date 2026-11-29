@@ -1,5 +1,5 @@
 import "@typespec/http";
-import "typespec-go";
+import "@onthethirdday/typespec-go";
 using Http;
 
 /** Regression cases (see regressions_test.go). */

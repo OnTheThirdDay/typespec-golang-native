@@ -12,10 +12,10 @@
     "test:runtime": "cd packages/typespec-go/runtime && go vet ./... && go test ./...",
     "check:matrix": "node tools/feature-matrix/check.mjs",
     "refresh:pydantic-fixtures": "cd tools/pydantic-reference && uv run --frozen python -I generate.py",
-    "test:openai": "npm run test:openai -w typespec-structured-output",
+    "test:openai": "npm run test:openai -w @onthethirdday/typespec-structured-output",
     "test:cross": "vitest run --config tests/vitest.config.ts",
     "test:packed": "npm run build && node tools/packed-install.mjs",
-    "test:race": "npm run build && npm exec -w typespec-go -- vitest run test/go.test.ts test/external.test.ts && node tools/go-race.mjs"
+    "test:race": "npm run build && npm exec -w @onthethirdday/typespec-go -- vitest run test/go.test.ts test/external.test.ts && node tools/go-race.mjs"
   },
   "devDependencies": {
     "@types/node": "22.10.2",

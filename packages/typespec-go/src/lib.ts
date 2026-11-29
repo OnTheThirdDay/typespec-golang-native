@@ -122,7 +122,7 @@ const optionsSchema: JSONSchemaType<GoEmitterOptions> = {
 };
 
 export const $lib = createTypeSpecLibrary({
-  name: "typespec-go",
+  name: "@onthethirdday/typespec-go",
   diagnostics: {
     "unsupported-type": {
       severity: "error",
