@@ -83,4 +83,5 @@ jobs:
         # does not know yet (see RELEASING.md); delete the secret once trusted publishing works.
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish package/*.tgz --access public --provenance --tag "${{ needs.verify.outputs.dist-tag }}"
+        # "./" makes npm read a file path; "package/<file>.tgz" would be a GitHub owner/repo spec.
+        run: npm publish ./package/*.tgz --access public --provenance --tag "${{ needs.verify.outputs.dist-tag }}"
