@@ -8,7 +8,7 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-11-29
 
 Initial public release, for TypeSpec 1.18 (`@typespec/compiler` and `@typespec/http` ~1.18.0)
 and Go ≥ 1.24.
