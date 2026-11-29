@@ -1,6 +1,6 @@
 {
   "name": "@onthethirdday/typespec-go",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TypeSpec emitter generating native Go (net/http) strict servers, models, serialization, defaults and validation.",
   "license": "MIT",
   "keywords": [

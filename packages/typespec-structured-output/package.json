@@ -1,6 +1,6 @@
 {
   "name": "@onthethirdday/typespec-structured-output",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TypeSpec emitter producing OpenAI Structured Outputs JSON Schemas with a versioned Pydantic v2 compatibility profile.",
   "license": "MIT",
   "keywords": [

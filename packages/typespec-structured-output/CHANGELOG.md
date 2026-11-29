@@ -8,6 +8,11 @@ Changes to emitted schemas are called out, including changes of the
 [Pydantic compatibility profile](https://github.com/OnTheThirdDay/typespec-golang-native/blob/master/docs/pydantic-compatibility-profile.md)
 version.
 
+## [0.1.1] - 2026-11-29
+
+No changes to the emitter or emitted schemas. This release is the first one published through
+npm trusted publishing (OIDC), with provenance.
+
 ## [0.1.0] - 2026-11-29
 
 Initial public release, for TypeSpec 1.18 (`@typespec/compiler` ~1.18.0).

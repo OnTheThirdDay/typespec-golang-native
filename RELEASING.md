@@ -69,17 +69,22 @@ repository exactly. After the first trusted publication, set Settings → Publis
 
 ### First publication of a new package
 
-Trusted publishing is configured on the package's settings page, so a package that is not on npm
-yet may need one publication by other means. Use one of these:
-* **From the workflow with a temporary token.** Create a granular access token that can only read
-  and write packages of the `@onthethirdday` scope, with a short expiry (allow it to bypass
-  two-factor authentication if your account requires 2FA for publishing). Store it as the
-  `NPM_TOKEN` secret of the `npm-publish` environment and push the release tag. The workflow
-  publishes with provenance. Afterwards, configure trusted publishing, delete the secret and
-  revoke the token.
+Trusted publishing can only be configured for a package that exists on npm, so the first version
+of a new package needs one publication by other means. Use one of these:
+* **From the workflow with a temporary token.** Create a granular access token with permission
+  "Read and write (publish and stage)" and a short expiry (allow it to bypass two-factor
+  authentication if your account requires 2FA for publishing). Store it as the `NPM_TOKEN` secret
+  of the `npm-publish` environment. In a commit for that release only, add
+  `env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }` to the publish step of `release.yml`,
+  then push the release tag. The workflow publishes with provenance. Afterwards, remove that
+  `env` again, configure trusted publishing, delete the secret and revoke the token.
 * **Manually.** Download the `package` artifact from the workflow run, then run
   `npm publish <tarball> --access public` from your machine. A manual publication has no
   provenance. Later versions then come from the workflow.
 
-Until a package has a trusted publisher or the `NPM_TOKEN` secret, its publish job fails
-without publishing.
+The publish step passes no token, so a package without a trusted publisher fails to publish.
+Nothing falls back to token authentication silently.
+
+A new trusted publisher configuration must complete one publication within 2 days, or it
+expires. The registry metadata of a version shows how it was published: `npm view
+<package>@<version> _npmUser` names a person for token or manual publications.
