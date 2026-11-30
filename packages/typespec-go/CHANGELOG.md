@@ -8,7 +8,7 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
-## [Unreleased]
+## [0.1.3] - 2026-11-30
 
 Support for TypeSpec descriptions imported from OpenAPI, checked against the Petstore,
 PokéAPI, GitHub REST and OpenAI contracts of typespec-axum-emitter (`examples/petstore`,
