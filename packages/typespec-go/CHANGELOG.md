@@ -8,7 +8,7 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
-## [Unreleased]
+## [0.1.2] - 2026-11-30
 
 - Option `default-getters`: optional properties with a declared default get `Get<Field>() T`,
   which returns the stored value or a fresh copy of the default (an explicit null is kept).
