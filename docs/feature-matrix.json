@@ -1430,7 +1430,11 @@
           "packages/typespec-go/test/go/collect/error_tree_test.go#TestExistingGoAsAdapterAtLeaf",
           "packages/typespec-go/test/go/collect/error_tree_test.go#TestValidationEntriesRemainValidation",
           "packages/typespec-go/test/go/collect/error_tree_test.go#TestHTTPCompleteValidationListAndBoundedDetails",
-          "packages/typespec-go/runtime/errors_test.go#TestUnencodableHookMetadataKeepsProblemDocument"
+          "packages/typespec-go/runtime/errors_test.go#TestUnencodableHookMetadataKeepsProblemDocument",
+          "packages/typespec-go/test/go/collect/collect_test.go#TestVersionConstantsIdentifyVariants",
+          "packages/typespec-go/test/go/collect/collect_test.go#TestNamedConstantsIdentifyVariants",
+          "packages/typespec-go/test/external.test.ts#identifies union variants by constants across packages",
+          "packages/typespec-go/runtime/union_test.go#TestUnionIdentificationBySpecificConstants"
         ]
       },
       "so": {
@@ -1461,11 +1465,13 @@
       "feature": "Arbitrary documentation in gofmt-clean Go doc comments",
       "go": {
         "status": "supported",
-        "notes": "Port of go/doc/comment and go/printer's doc comment formatting, iterated to a fixed point; checked against Go's implementation and gofmt.",
+        "notes": "Port of go/doc/comment and go/printer's doc comment formatting, iterated to a fixed point; checked against Go's implementation and gofmt. Attachment of every exported generated declaration's comment is checked with go/ast in every layout and configuration.",
         "tests": [
           "packages/typespec-go/test/doccomment.test.ts#match go/doc/comment on random documentation",
           "packages/typespec-go/test/doccomment.test.ts#are gofmt fixed points for random documentation (seeded)",
-          "packages/typespec-go/test/go/docs/main.tsp#double backticks"
+          "packages/typespec-go/test/go/docs/main.tsp#double backticks",
+          "packages/typespec-go/test/gofmt.test.ts#doccheck",
+          "packages/typespec-go/test/doccheck/main.go#go/ast"
         ]
       },
       "so": {

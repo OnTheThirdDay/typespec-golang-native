@@ -47,7 +47,10 @@ try {
     // The other emitter and the optional peers are not installed with it.
     assert(!existsSync(join(cwd, "node_modules", scope + (go ? "typespec-structured-output" : "typespec-go"))));
     assert(!existsSync(join(cwd, "node_modules/@typespec/versioning")));
-    const source = go ? 'import "@typespec/http";\nusing Http;\n@service namespace Demo;\nmodel Item { n: int32; }\n@route("/item") op read(): Item;\n'
+    // A documented union whose variants are identified by type and version constants.
+    const source = go ? 'import "@typespec/http";\nusing Http;\n@service namespace Demo;\nmodel Item { n: int32; }\n' +
+        'model EntryV1 { type: "entry"; name: string; }\nmodel EntryV2 { type: "entry"; version: 2; name: string; count: int32; }\n' +
+        '/** An entry of any version. */\nunion Entry { v1: EntryV1, v2: EntryV2 }\n@route("/item") op read(): Item;\n'
                       : 'using StructuredOutput;\nnamespace Packed;\n@structuredOutput model Item { n: int32; }\n';
     writeFileSync(join(cwd, "main.tsp"), `import "${name}";\n${source}`);
     // The Go consumer is configured as the README shows: a quoted scoped key in tspconfig.yaml.
@@ -61,14 +64,24 @@ try {
     files.forEach((f, i) => assert.deepEqual(readFileSync(join(out, f)), before[i]));
     if (go) {
       writeFileSync(join(out, "consumer_test.go"), `package packed
-import ("encoding/json"; "testing")
+import ("encoding/json"; "errors"; "testing"; "example.com/packed/tsgo")
 func TestPackedModel(t *testing.T) {
   var item Item
   if err := json.Unmarshal([]byte("{\\"n\\":0}"), &item); err != nil { t.Fatal(err) }
   if err := json.Unmarshal([]byte("{}"), &item); err == nil { t.Fatal("accepted absent field") }
 }
+// version 2 identifies EntryV2 although EntryV1 declares no version: both failures are its.
+func TestPackedUnionIdentification(t *testing.T) {
+  var e Entry
+  err := json.Unmarshal([]byte("{\\"type\\":\\"entry\\",\\"version\\":2,\\"name\\":1,\\"count\\":\\"x\\"}"), &e)
+  var me *tsgo.MultiError
+  var ve *tsgo.VariantError
+  if !errors.As(err, &me) || len(me.Errors) != 2 || !errors.As(err, &ve) || ve.Variant != "V2" { t.Fatalf("%v", err) }
+}
 `);
       execFileSync("go", ["test", "-count=1", "./..."], { cwd: out, env: { ...process.env, GOWORK: "off" }, stdio: "inherit" });
+      // The doc comments of the generated declarations attach (go/ast), the union's included.
+      execFileSync("go", ["run", ".", out], { cwd: join(repo, "packages/typespec-go/test/doccheck"), env: { ...process.env, GOWORK: "off" }, stdio: "inherit" });
       // Another layout from the installed package: the manifest removes the previous models.go.
       execFileSync(process.execPath, [join(cwd, "node_modules/@typespec/compiler/cmd/tsp.js"), "compile", "main.tsp", "--emit", name, "--option", `${name}.module=example.com/packed`,
         "--option", `${name}.emit-go-mod=true`, "--option", `${name}.file-layout=per-source-file`], { cwd, stdio: "pipe" });

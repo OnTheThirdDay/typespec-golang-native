@@ -479,7 +479,9 @@ function zeroOf(N: string, base: GoType): string {
 function emitUnionCommon(g: GoModelGenerator, d: Decl, out: Code, extraVariants: { name: string; type: GoType }[]): void {
   const N = declRef(d.id);
   const variants = [...(d.variants ?? []), ...extraVariants];
-  out.raw(omittedAccessorsDoc(g, d));
+  // Code.raw("") writes an empty line, which would detach the doc comment from the type.
+  const omitted = omittedAccessorsDoc(g, d);
+  if (omitted) out.raw(omitted);
   out.open(`type ${N} struct {`);
   out.line("u tsgo.UnionValue");
   out.close();
@@ -581,8 +583,8 @@ function emitUnion(g: GoModelGenerator, d: Decl, out: Code): void {
   for (const v of variants) {
     const kinds = v.type.kinds ? `[]tsgo.JSONKind{${v.type.kinds.join(", ")}}` : "nil";
     // Declared constants identify the intended variant in error reports (never in selection).
-    const consts = v.type.decl?.kind === "model" ? (v.type.decl.fields ?? []).filter((f) => f.literal) : [];
-    const constList = consts.length ? ` Consts: []tsgo.UnionConst{${consts.map((f) => `{Property: ${goString(f.json)}, Value: ${goString(f.literal!.display)}}`).join(", ")}},` : "";
+    const consts = v.type.decl?.kind === "model" ? (v.type.decl.fields ?? []).filter((f) => f.constant !== undefined && !f.never) : [];
+    const constList = consts.length ? ` Consts: []tsgo.UnionConst{${consts.map((f) => `{Property: ${goString(f.json)}, Value: ${goString(f.constant!)}}`).join(", ")}},` : "";
     out.open(`{Name: ${goString(v.name)}, Kinds: ${kinds},${constList} Try: func(b []byte) (func(), bool, error) {`);
     out.line(`val, err := ${v.type.codec}.Decode(b)`);
     // The partially decoded variant is kept if this variant is the one reported.

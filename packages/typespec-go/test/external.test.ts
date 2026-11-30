@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { generateGoPackage, gofmtList, type GoGenResult } from "../src/testing/index.js";
+import { generateGoPackage, gofmtList, runGo, type GoGenResult } from "../src/testing/index.js";
 
 const dir = join(import.meta.dirname, "external");
 const common = readFileSync(join(dir, "common.tsp"), "utf8");
@@ -279,6 +279,54 @@ func TestAccessorsAcrossPackages(t *testing.T) {
   if _, ok := (Creature{}).GetName(); ok { t.Fatal("unset union") }
   out, err := json.Marshal(b)
   if err != nil || string(out) != in { t.Fatalf("%s %v", out, err) }
+}
+`);
+    const test = goInWorkspace(work, r.dir, ["test", "-count=1", "."]);
+    expect(test.ok, test.output).toBe(true);
+  });
+
+  it("identifies union variants by constants across packages, with attached union docs", async () => {
+    const lib = `namespace Data {
+      union Action { start: "start", stop: "stop" }
+      model EntryV1 { type: "entry"; name: string; }
+      model EntryV2 { type: "entry"; version: 2; name: string; count: int32; }
+      /** An entry of any version. */
+      union Entry { v1: EntryV1, v2: EntryV2 }
+      model StartCmd { action: Action.start; at: int64; }
+      model StopCmd { action: Action.stop; reason: string; }
+    }`;
+    const sharedIds = await generateGoPackage({ "main.tsp": lib }, "ext-ids-shared", { module: "example.com/shared", "export-contract": true });
+    expect(sharedIds.diagnostics.map(d => d.message)).toEqual([]);
+    const code = `import "@typespec/http"; using Http; ${lib} @service namespace Api {
+      /** A command of the shared models. */
+      union Command { start: Data.StartCmd, stop: Data.StopCmd }
+      model Batch { entries: Data.Entry[]; commands: Command[]; }
+      @post op put(@body batch: Batch): Batch;
+    }`;
+    const r = await generateGoPackage(code, "ext-ids-consumer", { module: "example.com/consumer", ...SHARED_RUNTIME, external: { Data: sharedIds.dir } });
+    expect(r.diagnostics.map(d => d.message)).toEqual([]);
+    for (const dir of [sharedIds.dir, r.dir]) {
+      const doc = runGo(join(import.meta.dirname, "doccheck"), ["run", ".", dir]);
+      expect(doc.ok, doc.output).toBe(true);
+    }
+    const work = join(r.dir, "..", "..", "go.work");
+    writeWork(work, sharedIds.dir, r.dir);
+    writeFileSync(join(r.dir, "ids_test.go"), `package consumer
+import ("net/http"; "net/http/httptest"; "slices"; "strings"; "testing"; "context"; "example.com/shared/tsgo")
+type srv struct{}
+func (srv) Put(context.Context, PutRequestObject) (PutResponseObject, error) { return nil, nil }
+func TestIdentificationAcrossPackages(t *testing.T) {
+  var got error
+  h := NewHandler(srv{}, ServerOptions{CollectErrors: true, RequestErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) { got = err; w.WriteHeader(400) }})
+  body := \`{"entries":[{"type":"entry","version":2,"name":1,"count":"x"}],"commands":[{"action":"stop","reason":1}]}\`
+  req := httptest.NewRequest("POST", "/", strings.NewReader(body))
+  req.Header.Set("Content-Type", "application/json")
+  h.ServeHTTP(httptest.NewRecorder(), req)
+  var out []string
+  for _, d := range tsgo.Details(got, 0) { out = append(out, d.Path+":"+d.Variant) }
+  // The shared union (generated in the shared package) and the consumer's union over shared models.
+  want := []string{"/entries/0/name:V2", "/entries/0/count:V2", "/commands/0/reason:Stop"}
+  if !slices.Equal(out, want) { t.Fatalf("got %q, want %q (%v)", out, want, got) }
 }
 `);
     const test = goInWorkspace(work, r.dir, ["test", "-count=1", "."]);

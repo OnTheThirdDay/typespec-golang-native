@@ -14,7 +14,7 @@ for (const name of [...fixtures.sort(), "wire-objects-nullable"]) {
   goTest(dir);
 }
 
-for (const name of ["consumer", "transitive", "xml", "local-response-policy", "ordered-consumer", "accessors-consumer", "selected-inherited", "selected-repeated"]) {
+for (const name of ["consumer", "transitive", "xml", "local-response-policy", "ordered-consumer", "accessors-consumer", "ids-consumer", "selected-inherited", "selected-repeated"]) {
   const dir = join(pkg, "test/.tmp", "ext-" + name);
   const module = join(dir, "out/typespec-go");
   if (!readdirSync(module).some(f => f.endsWith("_test.go"))) throw new Error(`Missing external package tests for ${name}`);

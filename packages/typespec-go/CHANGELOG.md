@@ -8,6 +8,27 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
+## [0.1.4] - 2026-11-30
+
+### Fixed
+
+- Union declarations had a blank line between their doc comment and `type … struct` (since
+  0.1.2), so Go did not attach the comment (`go doc`, gopls, pkg.go.dev showed none). The tests now
+  check every generated declaration's comment with `go/ast`. Generated code changes: the blank
+  line is removed.
+- Decoding errors of undiscriminated unions identify the variant the input was meant for in more
+  cases, keeping every collected error of that variant with its variant metadata:
+  - a variant whose constants include another matching variant's (`type: "entry"; version: 2`
+    over `type: "entry"`) is identified instead of reporting both;
+  - constants named through a union variant (`type: EventType.created`) identify variants; such
+    properties keep their Go fields;
+  - when no variant matches, the constant that rules them out is reported (`version: 3` among
+    variants of `type: "entry"`), with each expected value once, instead of the first constant
+    that every variant declares.
+
+  Which variant is accepted is unchanged. Generated code changes for unions whose variants have
+  constants named through union variants (their `Consts`).
+
 ## [0.1.3] - 2026-11-30
 
 Support for TypeSpec descriptions imported from OpenAPI, checked against the Petstore,

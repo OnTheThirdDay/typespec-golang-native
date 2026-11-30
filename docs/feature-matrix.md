@@ -179,7 +179,7 @@ HTTP conformance (@typespec/http-specs): {"specs":{"implemented-passing":67},"sc
 
 | Feature | typespec-go | typespec-structured-output |
 |---|---|---|
-| Arbitrary documentation in gofmt-clean Go doc comments | ✅ supported<br>Port of go/doc/comment and go/printer's doc comment formatting, iterated to a fixed point; checked against Go's implementation and gofmt. | — n/a<br>Schema descriptions are copied unchanged. |
+| Arbitrary documentation in gofmt-clean Go doc comments | ✅ supported<br>Port of go/doc/comment and go/printer's doc comment formatting, iterated to a fixed point; checked against Go's implementation and gofmt. Attachment of every exported generated declaration's comment is checked with go/ast in every layout and configuration. | — n/a<br>Schema descriptions are copied unchanged. |
 
 ## Structured Outputs
 

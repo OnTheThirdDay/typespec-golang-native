@@ -378,13 +378,19 @@ models, or distinct shapes when that matters.
 
 **Union decoding errors**: when no variant decodes, the error names the variants the input was
 meant for, judged only by the constants the variants declare (required single-literal properties
-such as `kind: "circle"` or `revision: 2`; property names carry no weight, and these constants
-never influence which variant is selected). A single such variant's own error is returned with its
-precise JSON Pointer (`/shapes/0/radius: expected number, got string (union variant Circle)`,
-`errors.As` → `*tsgo.VariantError`); several are reported as a `*tsgo.UnionError` listing each
-candidate's `*tsgo.DecodeError`; a constant that every variant declares and the input matches in
-none is reported at that property (`/shapes/0/kind: "hexagon" identifies no union variant (expected
-"circle" or "square")`). Messages list at most three variants and truncate nested messages, and
+such as `kind: "circle"` or `revision: 2`, also when named through an enum member or a union
+variant like `type: EventType.created`; property names carry no weight, and these constants never
+influence which variant is selected). A variant is identified when all its constants match the
+input and, if other variants match too, its constants include theirs: `{"type": "entry",
+"version": 2}` is the variant declaring `type: "entry"; version: 2`, not one declaring only `type:
+"entry"`. An identified variant's errors are returned with their precise JSON Pointers, all of them
+when errors are collected (`/shapes/0/radius: expected number, got string (union variant Circle)`,
+`errors.As` → `*tsgo.VariantError`); several candidates are reported as a `*tsgo.UnionError`
+listing each candidate's `*tsgo.DecodeError`. When no variant matches, the constant that rules them
+out is reported at its property: one every variant declares and the input matches in none
+(`/shapes/0/kind: "hexagon" identifies no union variant (expected "circle" or "square")`), else one
+that the variants matching the most constants declare (`/items/0/version: 3 identifies no union
+variant (expected 1 or 2)`). Messages list at most three variants and truncate nested messages, and
 failures are formatted only when reported. Constraint violations of a decodable variant are
 validation errors (`tsgo.ValidationErrors`, `ErrValidation` for requests), not decoding errors.
 Request error handlers receive these errors inside `*tsgo.RequestError`.

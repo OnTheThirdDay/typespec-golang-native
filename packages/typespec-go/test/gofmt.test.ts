@@ -11,6 +11,7 @@ import { dirname, join, relative } from "node:path";
 import { compile, NodeHost } from "@typespec/compiler";
 import { expect, it } from "vitest";
 import { generateGo } from "../src/emitter.js";
+import { runGo } from "../src/testing/index.js";
 
 const repo = join(import.meta.dirname, "..", "..", "..");
 const CONFIGS: Record<string, unknown>[] = [
@@ -85,4 +86,8 @@ it("generates gofmt-clean Go in every layout and configuration", async () => {
   }
   expect(packages).toBe(entries.length * CONFIGS.length - nullableRejections.size);
   expect(execFileSync("gofmt", ["-l", out], { encoding: "utf8", maxBuffer: 1 << 26 }).trim()).toBe("");
+  // gofmt accepts a blank line between a doc comment and its declaration; go/ast then does not
+  // attach the comment. Every exported generated declaration must have an attached comment.
+  const doc = runGo(join(import.meta.dirname, "doccheck"), ["run", ".", out]);
+  expect(doc.ok, doc.output).toBe(true);
 });

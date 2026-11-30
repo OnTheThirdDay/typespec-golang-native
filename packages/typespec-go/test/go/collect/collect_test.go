@@ -440,3 +440,47 @@ func TestSelectionFailuresAreReportedAlone(t *testing.T) {
 	_, err = send(t, collect, "POST", "/upload?limit=0", nil, `{"sku":""}`)
 	expect(t, err, "/qty:decode:required", "/query:limit:validation:minimum", "/body/sku:validation:minLength")
 }
+
+// Version constants that only some variants declare: the variant whose constants include the
+// others' is identified, and every one of its failures is kept with its variant.
+func TestVersionConstantsIdentifyVariants(t *testing.T) {
+	for _, c := range []struct {
+		item string
+		want []string
+	}{
+		{`{"type":"entry","version":2,"name":1,"count":"x"}`, []string{"/entries/0/name:decode:type:V2", "/entries/0/count:decode:type:V2"}},
+		// Numeric constants are compared as JSON numbers.
+		{`{"type":"entry","version":2.0,"name":1,"count":"x"}`, []string{"/entries/0/name:decode:type:V2", "/entries/0/count:decode:type:V2"}},
+		{`{"type":"entry","version":3,"name":1,"flag":1}`, []string{"/entries/0/name:decode:type:V3", "/entries/0/flag:decode:type:V3"}},
+		// Without version, only the first version matches its constants.
+		{`{"type":"entry","name":1}`, []string{"/entries/0/name:decode:type:V1"}},
+	} {
+		_, err := post(t, collect, "", nil, `{"id":"abc","items":[],"entries":[`+c.item+`]}`)
+		expect(t, err, c.want...)
+	}
+	// Acceptance is unchanged: a valid second version decodes as V2.
+	var o Order
+	if err := json.Unmarshal([]byte(`{"id":"abc","items":[],"entries":[{"type":"entry","version":2,"name":"n","count":1}]}`), &o); err != nil || (*o.Entries)[0].Kind() != EntryKindV2 {
+		t.Fatalf("%v", err)
+	}
+}
+
+// Constants named through a union variant (Action.start) and an enum member (Level.high).
+func TestNamedConstantsIdentifyVariants(t *testing.T) {
+	_, err := post(t, collect, "", nil, `{"id":"abc","items":[],"commands":[{"action":"start","level":2,"at":"x"},{"action":"stop","level":2,"reason":1}]}`)
+	expect(t, err, "/commands/0/at:decode:type:Start", "/commands/1/reason:decode:type:Stop")
+	// Every variant declares level, and 1 matches none: the error is at level, not at action.
+	_, err = post(t, collect, "", nil, `{"id":"abc","items":[],"commands":[{"action":"start","level":1,"at":1}]}`)
+	d := detail(t, err, "/commands/0/level")
+	if d.Constraint != "discriminator" || len(d.Allowed) != 1 || len(d.Variants) != 2 {
+		t.Fatalf("%+v", d)
+	}
+	// Valid commands keep their fields: named constants are fields of the Go types.
+	var o Order
+	if err := json.Unmarshal([]byte(`{"id":"abc","items":[],"commands":[{"action":"stop","level":2,"reason":"r"}]}`), &o); err != nil {
+		t.Fatal(err)
+	}
+	if stop, ok := (*o.Commands)[0].AsStop(); !ok || stop.Action != "stop" || stop.Reason != "r" {
+		t.Fatalf("%+v", (*o.Commands)[0])
+	}
+}

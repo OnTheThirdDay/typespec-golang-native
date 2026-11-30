@@ -115,6 +115,8 @@ export interface Field {
   goName: string;
   type: GoType;
   optional: boolean;
+  /** JSON value of a required single-literal property (a constant): identifies union variants. */
+  constant?: string;
   /** Required single-literal property: no Go field, the literal is written/checked implicitly. */
   literal?: { codec: string; value: string; display: string };
   /** Default value as wire JSON. */
@@ -739,9 +741,14 @@ export class GoModelGenerator {
     const f: Field = { prop, json, goName, type, optional, constraints, doc: getDoc(this.program, prop) };
     if (!d.mergePatch && type !== sourceType) f.sourceText = sourceType.text;
     if (optional && type.cat === "nullable" && this.writesNullInResponses(prop, d)) f.nullInResponse = true;
-    if (!optional && isSingleLiteral(prop.type)) {
-      const lit = this.literalValue(prop.type);
-      f.literal = { codec: type.codec, value: lit.go, display: lit.display };
+    // A required single literal is a constant: written and checked without a Go field when declared
+    // directly, kept as a field when named through a union variant (`type: EventType.created`).
+    // Either way it identifies union variants in decoding errors.
+    const constant = optional ? undefined : singleLiteral(prop.type);
+    if (constant) {
+      const lit = this.literalValue(constant);
+      f.constant = lit.display;
+      if (constant === prop.type) f.literal = { codec: type.codec, value: lit.go, display: lit.display };
     }
     if (prop.defaultValue) {
       try {
@@ -1642,6 +1649,12 @@ export function hasConstraints(c: Constraints): boolean {
 
 function isSingleLiteral(t: Type): boolean {
   return t.kind === "String" || t.kind === "Number" || t.kind === "Boolean" || t.kind === "EnumMember";
+}
+
+/** The literal a type denotes, through union variant references (`EventType.created`). */
+function singleLiteral(t: Type): Type | undefined {
+  while (t.kind === "UnionVariant") t = t.type;
+  return isSingleLiteral(t) ? t : undefined;
 }
 
 function literalIdent(v: string | number | bigint | boolean): string {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -202,29 +203,27 @@ func unionFailure(data []byte, kind JSONKind, failed []VariantError, consts [][]
 	candidates := failed
 	if kind == KindObject {
 		if r, err := NewObjectReader(data); err == nil {
-			var matching []VariantError
-			for i, f := range failed {
+			var matching []int
+			for i := range failed {
 				if constsMatch(r.fields, consts[i]) {
-					matching = append(matching, f)
+					matching = append(matching, i)
 				}
 			}
 			if len(matching) > 0 {
-				candidates = matching
-			} else if p, ok := sharedConstProperty(consts); ok {
-				// Every variant declares this constant and the value matches none of them.
-				var values []string
-				for _, cs := range consts {
-					for _, c := range cs {
-						if c.Property == p {
-							values = append(values, c.Value)
-						}
-					}
+				// A variant whose constants include those of every other matching variant is the
+				// one identified (`type: "item"; version: 2` over `type: "item"`).
+				if i, ok := mostSpecific(matching, consts); ok {
+					return InVariant(failed[i].Variant, failed[i].Err)
 				}
+				candidates = pick(failed, matching)
+			} else if p, values, closest, ok := mismatchedConst(r.fields, consts); ok {
+				// The variants matching the most constants all declare p, and the value matches
+				// none of them: p is what fails (`version: 3` among `type: "item"` variants).
 				got := "missing"
 				if raw, found := r.fields[p]; found {
 					got = truncate(string(bytes.TrimSpace(raw)))
 				}
-				return WithPath(p, &UnionError{Kind: kind, Variants: failed, allowed: values, msg: fmt.Sprintf("%s identifies no union variant (expected %s)", got, joinLimited(values, " or "))})
+				return WithPath(p, &UnionError{Kind: kind, Variants: pick(failed, closest), allowed: values, msg: fmt.Sprintf("%s identifies no union variant (expected %s)", got, joinLimited(values, " or "))})
 			}
 		}
 	}
@@ -232,6 +231,115 @@ func unionFailure(data []byte, kind JSONKind, failed []VariantError, consts [][]
 		return InVariant(candidates[0].Variant, candidates[0].Err)
 	}
 	return &DecodeError{Err: &UnionError{Kind: kind, Variants: candidates}}
+}
+
+func pick(failed []VariantError, indexes []int) []VariantError {
+	out := make([]VariantError, len(indexes))
+	for i, x := range indexes {
+		out[i] = failed[x]
+	}
+	return out
+}
+
+// mostSpecific returns the variant among matching whose constant properties strictly include
+// those of every other one. All of them match the value, so their shared constants agree.
+func mostSpecific(matching []int, consts [][]UnionConst) (int, bool) {
+	if len(matching) == 1 {
+		return matching[0], true
+	}
+	declares := func(cs []UnionConst, p string) bool {
+		for _, c := range cs {
+			if c.Property == p {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range matching {
+		ok := true
+		for _, m := range matching {
+			if m == c {
+				continue
+			}
+			if len(consts[m]) >= len(consts[c]) {
+				ok = false
+				break
+			}
+			for _, x := range consts[m] {
+				ok = ok && declares(consts[c], x.Property)
+			}
+			if !ok {
+				break
+			}
+		}
+		if ok {
+			return c, true
+		}
+	}
+	return 0, false
+}
+
+// mismatchedConst finds the constant that rules out the variants: first a constant property that
+// every variant declares and whose value matches none of them; otherwise one that all the
+// variants matching the most constants declare, matching none of those. It returns the property,
+// the distinct values the group declares for it and the group.
+func mismatchedConst(fields map[string]json.RawMessage, consts [][]UnionConst) (string, []string, []int, bool) {
+	all := make([]int, len(consts))
+	best := -1
+	var closest []int
+	for i, cs := range consts {
+		all[i] = i
+		n := 0
+		for _, c := range cs {
+			if raw, ok := fields[c.Property]; ok && EquivalentJSON(raw, []byte(c.Value)) {
+				n++
+			}
+		}
+		switch {
+		case n > best:
+			best, closest = n, []int{i}
+		case n == best:
+			closest = append(closest, i)
+		}
+	}
+	for _, group := range [][]int{all, closest} {
+		if p, values, ok := mismatchIn(fields, consts, group); ok {
+			return p, values, group, true
+		}
+	}
+	return "", nil, nil, false
+}
+
+// mismatchIn returns a constant property every variant of group declares whose value matches
+// none of them, with their distinct values for it.
+func mismatchIn(fields map[string]json.RawMessage, consts [][]UnionConst, group []int) (string, []string, bool) {
+	if len(group) == 0 {
+		return "", nil, false
+	}
+	for _, c := range consts[group[0]] {
+		var values []string
+		declared, matched := true, false
+		for _, i := range group {
+			found := false
+			for _, x := range consts[i] {
+				if x.Property != c.Property {
+					continue
+				}
+				found = true
+				if !slices.Contains(values, x.Value) {
+					values = append(values, x.Value)
+				}
+				if raw, ok := fields[x.Property]; ok && EquivalentJSON(raw, []byte(x.Value)) {
+					matched = true
+				}
+			}
+			declared = declared && found
+		}
+		if declared && !matched {
+			return c.Property, values, true
+		}
+	}
+	return "", nil, false
 }
 
 // InVariant attributes the decoding failures of a union's identified variant to it: every
@@ -271,27 +379,6 @@ func constsMatch(fields map[string]json.RawMessage, cs []UnionConst) bool {
 		}
 	}
 	return true
-}
-
-// sharedConstProperty returns the first constant property declared by every variant.
-func sharedConstProperty(consts [][]UnionConst) (string, bool) {
-	if len(consts) == 0 {
-		return "", false
-	}
-	for _, c := range consts[0] {
-		shared := true
-		for _, cs := range consts[1:] {
-			found := false
-			for _, x := range cs {
-				found = found || x.Property == c.Property
-			}
-			shared = shared && found
-		}
-		if shared {
-			return c.Property, true
-		}
-	}
-	return "", false
 }
 
 // VariantError is the decoding failure of one variant of an undiscriminated union.

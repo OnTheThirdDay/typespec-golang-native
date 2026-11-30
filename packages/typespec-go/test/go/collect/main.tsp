@@ -35,6 +35,19 @@ union Flex { a: FlexA, b: FlexB }
 model FlexA { n: int32; }
 model FlexB { n: int32; extra?: string; }
 
+// Version constants: the first version declares none, the later ones a numeric version.
+model EntryV1 { type: "entry"; name: string; }
+model EntryV2 { type: "entry"; version: 2; name: string; count: int32; }
+model EntryV3 { type: "entry"; version: 3; name: string; flag: boolean; }
+union Entry { v1: EntryV1, v2: EntryV2, v3: EntryV3 }
+
+// Constants named through a union variant and a numeric enum member.
+union Action { start: "start", stop: "stop" }
+enum Level { low: 1, high: 2 }
+model StartCmd { action: Action.start; level: Level.high; at: int64; }
+model StopCmd { action: Action.stop; level: Level.high; reason: string; }
+union Command { start: StartCmd, stop: StopCmd }
+
 model Order {
   @minLength(3) id: string;
   @maxItems(2) items: Item[];
@@ -48,6 +61,8 @@ model Order {
   fixed?: "v1";
   note?: string;
   flex?: Flex;
+  entries?: Entry[];
+  commands?: Command[];
 }
 
 @route("/orders") @post op create(@query @minValue(1) limit?: int32, @header("x-tag") @minLength(2) tag?: string, @query color?: Color, @body order: Order): Order;
