@@ -218,7 +218,7 @@ export class GoServerGenerator {
       security: this.security(auth),
       doc: getDoc(this.program, o),
     };
-    const usedFields = new Set(["Body", "ContentType", "Validate", "ApplyDefaults"]);
+    const usedFields = new Set(["Body", "ContentType", "Validate", "ValidateWith", "ApplyDefaults"]);
     for (const p of op.parameters.parameters) {
       if (p.type === "header" && p.name.toLowerCase() === "content-type" && isSingleLiteral(p.param.type)) continue; // fixed by the body media types
       if (p.type === "header" && p.name.toLowerCase() === "accept" && p.param.type.kind === "String") {
@@ -614,7 +614,7 @@ export class GoServerGenerator {
       const bodyTag = kinds.length === 1 ? { json: "JSON", text: "Text", binary: "Binary", file: "File", multipart: "Multipart", xml: "XML", sse: "Stream", jsonl: "Stream", form: "Form" }[kinds[0]] : kinds.length ? "Body" : "";
       let name = `${model.goName}${tag}${bodyTag}Response`;
       if (model.variants.some((v) => v.name === name)) name = `${model.goName}${tag}${bodyTag}${i + 1}Response`;
-      const used = new Set(["Body", "StatusCode", "ContentType"]);
+      const used = new Set(["Body", "StatusCode", "ContentType", `Visit${model.goName}Response`]);
       const headers: ResponseVariant["headers"] = [];
       let fixedContentType: string | undefined;
       for (const [wire, prop] of Object.entries(c.headers ?? {})) {

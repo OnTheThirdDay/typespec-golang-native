@@ -41,3 +41,6 @@ union InnerEvents {
 @route("/item") @post op echo(@body item: Item): Item;
 @route("/inners") op export(): JsonlStream<Inner>;
 @route("/events") op events(): SSEStream<InnerEvents>;
+
+// With response nulls the model has a MarshalResponseJSON method: the field is MarshalResponseJSON_.
+model MethodNames { validateWith?: string; marshalResponseJSON?: string | null; }

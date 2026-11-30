@@ -100,3 +100,14 @@ func TestValuesRequestsAndStandaloneEncodingAreUnchanged(t *testing.T) {
 		t.Fatal("encoding changed the application's value")
 	}
 }
+
+func TestFieldsNamedLikeResponseMethods(t *testing.T) {
+	m := MethodNames{ValidateWith_: tsgo.Ptr("v")}
+	b, err := m.MarshalResponseJSON()
+	if err != nil || string(b) != `{"validateWith":"v","marshalResponseJSON":null}` {
+		t.Fatalf("%s %v", b, err)
+	}
+	if err := json.Unmarshal([]byte(`{"marshalResponseJSON":"x"}`), &m); err != nil || m.MarshalResponseJSON_.MustGet() != "x" {
+		t.Fatalf("%+v %v", m, err)
+	}
+}

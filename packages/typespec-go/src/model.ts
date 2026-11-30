@@ -225,6 +225,10 @@ export interface GeneratorPolicies {
   minimalEscaping?: boolean;
   /** `ordered-records`: records and additional properties keep insertion order. */
   orderedRecords?: boolean;
+  /** `default-getters`: optional properties with a default get a getter of the effective value. */
+  defaultGetters?: boolean;
+  /** `union-accessors`: unions get accessors of the properties that every variant has. */
+  unionAccessors?: boolean;
 }
 
 interface Ctx {
@@ -271,6 +275,8 @@ export class GoModelGenerator {
   readonly stringCodec: string;
   readonly escaping: string;
   readonly orderedRecords: boolean;
+  readonly defaultGetters: boolean;
+  readonly unionAccessors: boolean;
 
   constructor(
     readonly program: Program,
@@ -294,6 +300,8 @@ export class GoModelGenerator {
     this.stringCodec = policies.minimalEscaping ? "tsgo.MinimalStringCodec" : "tsgo.StringCodec";
     this.escaping = policies.minimalEscaping ? "tsgo.EscapeMinimal" : "tsgo.EscapeDefault";
     this.orderedRecords = !!policies.orderedRecords;
+    this.defaultGetters = !!policies.defaultGetters;
+    this.unionAccessors = !!policies.unionAccessors;
   }
 
   /**
@@ -332,6 +340,23 @@ export class GoModelGenerator {
     const matched = new Set<string>();
     for (const [d, names] of this.responseNullMatches) if (responseDecls.has(d)) for (const n of names) matched.add(n);
     return [...(this.responseNullNames ?? [])].filter((n) => !matched.has(n));
+  }
+
+  /**
+   * Renames a field called MarshalResponseJSON in the models that have that method (response
+   * nulls, known once the flags are computed): fields keep their names elsewhere.
+   */
+  renameResponseMethodFields(): void {
+    for (const d of this.decls) {
+      if (d.kind !== "model" || !d.nullUnset) continue;
+      const fields = d.fields ?? [];
+      const f = fields.find((x) => x.goName === "MarshalResponseJSON" && !x.literal && !x.never);
+      if (!f) continue;
+      const taken = new Set(fields.map((x) => x.goName));
+      let name = f.goName;
+      while (taken.has(name)) name += "_";
+      f.goName = name;
+    }
   }
 
   /** Codec encoding a response body (or stream item) of type t. */
@@ -654,7 +679,7 @@ export class GoModelGenerator {
     for (const b of chain) for (const p of b.properties.values()) props.set(p.name, p);
 
     const fields: Field[] = [];
-    const used = new Set(["Validate", "ApplyDefaults", "MarshalJSON", "UnmarshalJSON", "AdditionalProperties", "FromXMLNode", "ToXMLNode"]);
+    const used = new Set(["Validate", "ValidateWith", "ApplyDefaults", "MarshalJSON", "UnmarshalJSON", "AdditionalProperties", "FromXMLNode", "ToXMLNode"]);
     for (const prop of props.values()) {
       if (vis === undefined ? isMetadata(this.program, prop) : !this.metadata.isPayloadProperty(prop, vis)) {
         // Excluded by visibility (not HTTP metadata): known, so it may be accepted and ignored.

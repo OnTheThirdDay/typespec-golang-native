@@ -8,6 +8,26 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
+## [Unreleased]
+
+- Option `default-getters`: optional properties with a declared default get `Get<Field>() T`,
+  which returns the stored value or a fresh copy of the default (an explicit null is kept).
+- Option `union-accessors`: unions get `Get<Field>() (T, bool)` for each property that every
+  variant has with the same Go type, nullability and presence, including nested, discriminated
+  and polymorphic unions and shared package types. Other shared properties are listed in the
+  union's doc comment.
+- Both options are off by default; generated code without them is unchanged. They are
+  representation options of shared packages, recorded in contracts only when enabled.
+
+### Fixed
+
+- Properties, parameters and response headers spelled like a generated method no longer produce
+  Go that does not compile: a model property `validateWith` is now the field `ValidateWith_`, a
+  `marshalResponseJSON` property of a model with response nulls is `MarshalResponseJSON_`, a
+  `validateWith` parameter is `ValidateWithParam`, and a response header named like the
+  variant's `Visit<Operation>Response` method gets the suffix `Header`. Fields that compiled
+  before keep their names.
+
 ## [0.1.1] - 2026-11-29
 
 No changes to the emitter, its runtime or generated code. This release is the first one

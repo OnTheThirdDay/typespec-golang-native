@@ -1,5 +1,6 @@
 /** Go code for declarations collected by GoModelGenerator. */
 import { getNamespaceFullName, resolveEncodedName, type Type } from "@typespec/compiler";
+import { emitDefaultGetters, emitUnionAccessors, omittedAccessorsDoc } from "./accessors.js";
 import { Code, declRef, docComment, goRawString, goString } from "./gowriter.js";
 import { arrayType, type Decl, type Field, type GoModelGenerator, type GoType, hasConstraints } from "./model.js";
 
@@ -365,6 +366,7 @@ Properties excluded by visibility (accepted and discarded when decoding): ${[...
   }
   out.close();
   out.line();
+  emitDefaultGetters(g, d, N, out);
 }
 
 /** Property constraints plus type validation for a (possibly optional/nullable) field value. */
@@ -477,6 +479,7 @@ function zeroOf(N: string, base: GoType): string {
 function emitUnionCommon(g: GoModelGenerator, d: Decl, out: Code, extraVariants: { name: string; type: GoType }[]): void {
   const N = declRef(d.id);
   const variants = [...(d.variants ?? []), ...extraVariants];
+  out.raw(omittedAccessorsDoc(g, d));
   out.open(`type ${N} struct {`);
   out.line("u tsgo.UnionValue");
   out.close();
@@ -547,6 +550,7 @@ function emitUnionCommon(g: GoModelGenerator, d: Decl, out: Code, extraVariants:
   }
   out.close();
   out.line();
+  emitUnionAccessors(g, d, N, out);
 }
 
 function emitUnion(g: GoModelGenerator, d: Decl, out: Code): void {

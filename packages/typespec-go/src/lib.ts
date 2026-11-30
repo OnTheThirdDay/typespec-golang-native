@@ -90,6 +90,18 @@ export interface GoEmitterOptions {
    * sorted keys). Records in parameters, form bodies and XML are not supported with it.
    */
   "ordered-records"?: boolean;
+  /**
+   * Optional properties with a declared default get a getter, `Get<Field>() T`, that returns the
+   * stored value or, when the property is absent, a fresh copy of the default (an explicit null is
+   * kept). Fields, encoding and ApplyDefaults are unchanged.
+   */
+  "default-getters"?: boolean;
+  /**
+   * Unions get accessors, `Get<Field>() (T, bool)`, of the properties that every variant has
+   * with the same Go type, nullability and presence (required or defaulted, or optional without a
+   * default); false when no variant is set. Other shared properties are listed in the union's doc.
+   */
+  "union-accessors"?: boolean;
 }
 
 const optionsSchema: JSONSchemaType<GoEmitterOptions> = {
@@ -117,6 +129,8 @@ const optionsSchema: JSONSchemaType<GoEmitterOptions> = {
     "float-format": { type: "string", enum: ["shortest", "pydantic", "python-repr"], nullable: true },
     "string-escaping": { type: "string", enum: ["default", "minimal"], nullable: true },
     "ordered-records": { type: "boolean", nullable: true },
+    "default-getters": { type: "boolean", nullable: true },
+    "union-accessors": { type: "boolean", nullable: true },
   },
   required: ["module"],
 };

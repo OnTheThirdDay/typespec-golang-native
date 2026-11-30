@@ -19,6 +19,7 @@ const CONFIGS: Record<string, unknown>[] = [
   { "file-layout": "per-source-file" },
   { runtime: "import", "runtime-module": "example.com/rt/tsgo", "optional-properties": "nullable", "unknown-properties": "reject" },
   { "response-unset-nullable": "null", "invisible-properties": "ignore", "integer-type": "int64", "export-contract": true, "file-layout": "per-namespace" },
+  { "default-getters": true, "union-accessors": true, "file-layout": "per-source-file" },
 ];
 
 // Adding null to an optional field is incompatible with these declared non-JSON media types.

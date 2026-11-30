@@ -47,6 +47,18 @@ const REPRESENTATION_OPTIONS = {
 } as const;
 
 /**
+ * Representation options added within contract version 4. A contract records them only when they
+ * differ from their default, so that contracts generated without them are unchanged and contracts
+ * of earlier versions of the emitter (which lack them) read as the default.
+ */
+const OPTIONAL_REPRESENTATION_OPTIONS = {
+  "default-getters": "false",
+  "union-accessors": "false",
+} as const;
+
+const ALL_REPRESENTATION_OPTIONS: Record<string, string> = { ...REPRESENTATION_OPTIONS, ...OPTIONAL_REPRESENTATION_OPTIONS };
+
+/**
  * responseNulls: the declaration's own optional nullable properties (JSON names) written as null
  * when unset in responses (response-unset-nullable); consumers inherit them.
  */
@@ -71,7 +83,11 @@ interface Mapping {
 export function representationOptions(options: GoEmitterOptions): Record<string, string> {
   // A list (response-unset-nullable) is recorded in a canonical, order-independent form.
   const value = (v: unknown) => (Array.isArray(v) ? `[${[...v].sort().join(",")}]` : typeof v === "boolean" ? String(v) : (v as string | undefined));
-  return Object.fromEntries(Object.entries(REPRESENTATION_OPTIONS).map(([k, d]) => [k, value((options as unknown as Record<string, unknown>)[k]) ?? d]));
+  const of = (k: string) => value((options as unknown as Record<string, unknown>)[k]);
+  return Object.fromEntries([
+    ...Object.entries(REPRESENTATION_OPTIONS).map(([k, d]) => [k, of(k) ?? d]),
+    ...Object.entries(OPTIONAL_REPRESENTATION_OPTIONS).flatMap(([k, d]) => (of(k) ?? d) === d ? [] : [[k, of(k)!]]),
+  ]);
 }
 
 /** Hash of the runtime sources: independently generated packages must share one runtime version. */
@@ -411,12 +427,14 @@ export function applyMappings(
     const known = checked.get(m.contract);
     if (known !== undefined) return known;
     let ok = true;
-    for (const [k, v] of Object.entries(own.options)) {
+    for (const [k, d] of Object.entries(ALL_REPRESENTATION_OPTIONS)) {
       // This selection can name consumer-only models. The per-declaration fingerprints
       // include MarshalResponseJSON and every nested encoding, so compare its actual effect.
       if (k === "response-unset-nullable") continue;
-      if ((m.contract.options[k] ?? REPRESENTATION_OPTIONS[k as keyof typeof REPRESENTATION_OPTIONS]) !== v) {
-        report(target, `option '${k}' is '${v}' here but '${m.contract.options[k]}' in ${m.contract.importPath}; both packages must use the same representation`);
+      const v = own.options[k] ?? d;
+      const theirs = m.contract.options[k] ?? d;
+      if (theirs !== v) {
+        report(target, `option '${k}' is '${v}' here but '${theirs}' in ${m.contract.importPath}; both packages must use the same representation`);
         ok = false;
       }
     }

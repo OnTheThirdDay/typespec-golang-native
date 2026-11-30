@@ -36,6 +36,7 @@ HTTP conformance (@typespec/http-specs): {"specs":{"implemented-passing":67},"sc
 | Uninhabited alternatives in nested unions and combined record indexers | ✅ supported<br>Nested null alternatives stay nullable, and never contributes no values to a union. An empty union has no decodable representation. | ✅ supported<br>The pinned Pydantic fixture projects a combined closed and typed spread to typed extras under target-profile none. OpenAI profiles reject the resulting open object. |
 | @discriminated unions (envelope object/none, default variant) | ✅ supported | ✅ supported<br>envelope none: Union of the tagged variant models; envelope object: Union of synthesized <Union>_<tag> wrapper models (kind + value); a default variant becomes <Union>_Fallback with a tag-excluding string pattern (rejected when the discriminator is not a required plain string). |
 | @discriminator inheritance (single, nested, enum discriminators) | ✅ supported<br><Base>Union sum type; undeclared values decode into the base model. | ⚠️ restricted<br>A @discriminator base with derived models is a TypeAliasType union of the derived models and a <Base>_Fallback with a tag-excluding pattern; rejected when the discriminator already has a pattern or is not a required plain string. |
+| Accessors of the properties every union variant has (option union-accessors) | ✅ supported<br>Get<Field>() (T, bool), false only for an unset union; undiscriminated, @discriminated (envelopes, default variant), <Base>Union, nested and shared-package unions; a defaulted property reads as the held variant's default. Eligible when every variant is a model or union and reads the property as the same Go type, nullability and presence; the others are listed with the reason in the union's doc comment. Opt-in: output without the option is unchanged. | — n/a<br>A Go API: Structured Output schemas are unaffected. |
 
 ## Serialization
 
@@ -60,6 +61,7 @@ HTTP conformance (@typespec/http-specs): {"specs":{"implemented-passing":67},"sc
 | Feature | typespec-go | typespec-structured-output |
 |---|---|---|
 | Default values (scalars, enums, objects, arrays) | ✅ supported<br>ApplyDefaults: absent optional only; explicit null kept; fresh value per application. | ⚠️ restricted<br>`default` is outside the documented OpenAI subset: option default-values (error \| omit \| emit, where emit is only accepted with target-profile none). |
+| Getters of the effective value of defaulted optional properties (option default-getters) | ✅ supported<br>Get<Field>() T: the stored value (explicit null kept) or a freshly decoded default, equal to what ApplyDefaults stores; scalars, enums, nullable and null defaults, collections, models, exact numbers and encodings; inherited properties and visibility projections; none for merge patch. Field names win collisions (Get<Field>_). Opt-in: output without the option is unchanged. | — n/a<br>A Go API: Structured Output schemas are unaffected. |
 
 ## Validation
 

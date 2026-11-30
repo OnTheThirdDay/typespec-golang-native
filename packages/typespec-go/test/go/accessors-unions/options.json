@@ -1,0 +1,7 @@
+{
+  "union-accessors": true,
+  "optional-properties": "nullable",
+  "ordered-records": true,
+  "integer-type": "int64",
+  "validation-hooks": true
+}

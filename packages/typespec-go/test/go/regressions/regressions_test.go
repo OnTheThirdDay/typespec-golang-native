@@ -264,3 +264,35 @@ func TestFloatLiteralsAreExactEverywhere(t *testing.T) {
 		}
 	}
 }
+
+func (echoServer) MethodNames(_ context.Context, r MethodNamesRequestObject) (MethodNamesResponseObject, error) {
+	q := ""
+	if r.ValidateWithParam != nil {
+		q = *r.ValidateWithParam
+	}
+	return MethodNames200JSONResponse{Body: r.Body, VisitMethodNamesResponseHeader: q}, nil
+}
+
+// Properties, parameters and headers spelled like generated methods compile and keep their wire names.
+func TestPropertiesNamedLikeMethods(t *testing.T) {
+	in := `{"validateWith":"v","marshalResponseJSON":null,"applyDefaults":1}`
+	var m MethodNames
+	if err := json.Unmarshal([]byte(in), &m); err != nil {
+		t.Fatal(err)
+	}
+	if *m.ValidateWith_ != "v" || !m.MarshalResponseJSON.IsNull() || *m.ApplyDefaults_ != 1 {
+		t.Fatalf("%+v", m)
+	}
+	if out, err := json.Marshal(m); err != nil || string(out) != in {
+		t.Fatalf("%s %v", out, err)
+	}
+	h := NewHandler(echoServer{}, ServerOptions{ValidateResponses: true})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/method-names?validateWith=q", strings.NewReader(in))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	b, _ := io.ReadAll(rec.Body)
+	if rec.Code != 200 || rec.Header().Get("visit-method-names-response") != "q" || strings.TrimSpace(string(b)) != in {
+		t.Fatalf("%d %v %s", rec.Code, rec.Header(), b)
+	}
+}

@@ -403,6 +403,32 @@
       }
     },
     {
+      "id": "unions.accessors",
+      "area": "Types",
+      "feature": "Accessors of the properties every union variant has (option union-accessors)",
+      "go": {
+        "status": "supported",
+        "notes": "Get<Field>() (T, bool), false only for an unset union; undiscriminated, @discriminated (envelopes, default variant), <Base>Union, nested and shared-package unions; a defaulted property reads as the held variant's default. Eligible when every variant is a model or union and reads the property as the same Go type, nullability and presence; the others are listed with the reason in the union's doc comment. Opt-in: output without the option is unchanged.",
+        "tests": [
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestUndiscriminatedUnionAccessors",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestNestedUnionAccessors",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestDiscriminatedUnionAccessors",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestPolymorphicAccessors",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestUnsetUnionsReportFalse",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestAccessorNameCollisions",
+          "packages/typespec-go/test/go/accessors-unions/unions_test.go#TestInlineDefaultsWithoutGetters",
+          "packages/typespec-go/test/go/accessors-unions/unions_test.go#TestNullableOptionalPolicy",
+          "packages/typespec-go/test/accessors.test.ts#document the shared properties without an accessor",
+          "packages/typespec-go/test/accessors.test.ts#give a union that contains itself no accessors",
+          "packages/typespec-go/test/external.test.ts#shares default getters and union accessors between packages"
+        ]
+      },
+      "so": {
+        "status": "not-applicable",
+        "notes": "A Go API: Structured Output schemas are unaffected."
+      }
+    },
+    {
       "id": "names.encoded",
       "area": "Serialization",
       "feature": "@encodedName (JSON, XML, form)",
@@ -480,6 +506,29 @@
           "packages/typespec-structured-output/test/fixtures/neg-default-in-openai-profile/expected-diagnostics.json#default-value",
           "packages/typespec-structured-output/test/emitter.test.ts#never allows default-values emit to bypass"
         ]
+      }
+    },
+    {
+      "id": "defaults.getters",
+      "area": "Defaults",
+      "feature": "Getters of the effective value of defaulted optional properties (option default-getters)",
+      "go": {
+        "status": "supported",
+        "notes": "Get<Field>() T: the stored value (explicit null kept) or a freshly decoded default, equal to what ApplyDefaults stores; scalars, enums, nullable and null defaults, collections, models, exact numbers and encodings; inherited properties and visibility projections; none for merge patch. Field names win collisions (Get<Field>_). Opt-in: output without the option is unchanged.",
+        "tests": [
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestGettersReturnDeclaredDefaults",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestGettersReturnPresentValues",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestGettersMatchApplyDefaults",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestMutableDefaultsAreNeverShared",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestGetterSet",
+          "packages/typespec-go/test/go/accessors/accessors_test.go#TestGettersInCollections",
+          "packages/typespec-go/test/accessors.test.ts#are off by default: the output is unchanged",
+          "packages/typespec-go/test/external.test.ts#shares default getters and union accessors between packages"
+        ]
+      },
+      "so": {
+        "status": "not-applicable",
+        "notes": "A Go API: Structured Output schemas are unaffected."
       }
     },
     {

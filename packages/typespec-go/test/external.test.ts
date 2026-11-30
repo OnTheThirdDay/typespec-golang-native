@@ -226,6 +226,65 @@ func TestOrderedAcrossPackages(t *testing.T) {
     expect(test.ok, test.output).toBe(true);
   });
 
+  it("shares default getters and union accessors between packages", async () => {
+    const lib = `namespace Data {
+      model Cat { kind: "cat"; name: string; lives?: int32 = 9; }
+      model Dog { kind: "dog"; name: string; lives?: int32 = 1; }
+      @discriminated(#{ envelope: "none" }) union Pet { cat: Cat, dog: Dog }
+      @discriminator("kind") model Animal { kind: string; name: string; legs?: int32 = 4; }
+      model Bird extends Animal { kind: "bird"; }
+    }`;
+    const accessors = { "default-getters": true, "union-accessors": true };
+    const sharedAcc = await generateGoPackage({ "main.tsp": lib }, "ext-accessors-shared", { module: "example.com/shared", "export-contract": true, ...accessors });
+    expect(sharedAcc.diagnostics.map(d => d.message)).toEqual([]);
+    const contract = JSON.parse(readFileSync(join(sharedAcc.dir, "typespec-go-contract.json"), "utf8"));
+    expect(contract.options).toMatchObject({ "default-getters": "true", "union-accessors": "true" });
+    // Local unions over shared models (Any, Mixed) and over a shared union (Creature).
+    const code = `import "@typespec/http"; using Http; ${lib} @service namespace Api {
+      model Robot { kind: "robot"; name: string; lives?: int32 = 0; }
+      union Any { pet: Data.Pet, robot: Robot }
+      union Mixed { cat: Data.Cat, robot: Robot }
+      union Creature { animal: Data.Animal, robot: Robot }
+      model Box { any: Any; mixed: Mixed; creature: Creature; animal: Data.Animal; }
+      @post op put(@body box: Box): Box;
+    }`;
+    const opts = { module: "example.com/consumer", ...SHARED_RUNTIME, external: { Data: sharedAcc.dir } };
+    // The shared types have the accessors or not: both packages must agree.
+    for (const [name, o, message] of [
+      ["ext-accessors-mismatch", {}, /option 'default-getters' is 'false' here but 'true'/],
+      ["ext-accessors-mismatch-unions", { "default-getters": true }, /option 'union-accessors' is 'false' here but 'true'/],
+    ] as const) {
+      const mismatch = await generateGoPackage(code, name, { ...opts, ...o });
+      expect(mismatch.diagnostics.map(d => d.message).join("\n")).toMatch(message);
+      expect(mismatch.files.filter((f) => f.endsWith(".go"))).toEqual([]);
+    }
+    const r = await generateGoPackage(code, "ext-accessors-consumer", { ...opts, ...accessors });
+    expect(r.diagnostics.map(d => d.message)).toEqual([]);
+    expect(gofmtList(r.dir)).toBe("");
+    const work = join(r.dir, "..", "..", "go.work");
+    writeWork(work, sharedAcc.dir, r.dir);
+    writeFileSync(join(r.dir, "accessors_test.go"), `package consumer
+import ("encoding/json"; "testing"; shared "example.com/shared")
+func TestAccessorsAcrossPackages(t *testing.T) {
+  var b Box
+  in := \`{"any":{"kind":"dog","name":"d"},"mixed":{"kind":"robot","name":"r"},"creature":{"kind":"bird","name":"c"},"animal":{"kind":"bird","name":"a","legs":2}}\`
+  if err := json.Unmarshal([]byte(in), &b); err != nil { t.Fatal(err) }
+  if l, ok := b.Any.GetLives(); !ok || l != 1 { t.Fatalf("lives through a shared union: %d %v", l, ok) }
+  if l, ok := b.Mixed.GetLives(); !ok || l != 0 { t.Fatalf("lives of a local variant: %d %v", l, ok) }
+  if l, _ := NewMixedCat(shared.Cat{}).GetLives(); l != 9 { t.Fatalf("default of a shared variant: %d", l) }
+  if n, ok := b.Creature.GetName(); !ok || n != "c" { t.Fatalf("name through a shared polymorphic union: %q %v", n, ok) }
+  if l, ok := b.Animal.GetLegs(); !ok || l != 2 { t.Fatalf("accessor of the shared union: %d %v", l, ok) }
+  var _ shared.AnimalUnion = b.Animal
+  if (shared.Bird{}).GetLegs() != 4 { t.Fatal("getter of a shared model") }
+  if _, ok := (Creature{}).GetName(); ok { t.Fatal("unset union") }
+  out, err := json.Marshal(b)
+  if err != nil || string(out) != in { t.Fatalf("%s %v", out, err) }
+}
+`);
+    const test = goInWorkspace(work, r.dir, ["test", "-count=1", "."]);
+    expect(test.ok, test.output).toBe(true);
+  });
+
   it("lets an exporting service select types that only its consumers' responses write", async () => {
     const code = 'import "@typespec/http"; using Http; @service namespace Data { model Row { tag?: string | null; } model Other { n: int32; } @get op other(): Other; }';
     const exported = await generateGoPackage(code, "ext-export-service", { module: "example.com/shared", "export-contract": true, "response-unset-nullable": ["Data.Row.tag"] });

@@ -58,6 +58,8 @@ small vendored runtime that depends only on the Go standard library (Go ≥ 1.24
 | `float-format` | `shortest` | JSON text of `float32`/`float64`: `shortest` (Go: `1`, `1e-05`), `pydantic` (pydantic-core's `model_dump_json`: `1.0`, `-0.0`, `0.00001`, `1000000000000000.0`, `1e+16`, `1.5e-7`) or `python-repr` (Python's `json.dumps`, i.e. `float.__repr__`: `1.0`, `-0.0`, `0.0001`, `1e-05`, `1.5e-07`, `1e+16`, `5e-324`). Verified byte for byte against the pinned Pydantic and against CPython (3,000 values: rounding, both exponent thresholds, subnormal and extreme values, random bit patterns). `float32` values are written from their shortest float32 digits. Decoding is unchanged. |
 | `string-escaping` | `default` | Escaping of JSON strings, object and record keys and discriminator tags: `default` (encoding/json without HTML escaping; U+2028/U+2029 escaped) or `minimal` (only `"`, `\` and control characters, with `\b \t \n \f \r` short forms; HTML characters, non-ASCII and U+2028/U+2029 raw, as pydantic-core writes). Decoding is unchanged. |
 | `ordered-records` | `false` | `Record<T>` and additional properties as `tsgo.OrderedMap[T]` (insertion order kept through decoding, `Set`/`Delete`, iteration, defaults and encoding; duplicates rejected) instead of Go maps encoded with sorted keys. XML records of scalars and models retain child element order. Record-valued parameters and form additional properties are diagnosed with this option. |
+| `default-getters` | `false` | Optional properties with a declared default get `Get<Field>() T`: the stored value, or a fresh copy of the default when the property is absent (an explicit `null` is kept). See [Accessors](#accessors). |
+| `union-accessors` | `false` | Unions get `Get<Field>() (T, bool)` for each property that every variant has with the same Go type, nullability and presence; `false` only when no variant is set. Shared properties without an accessor are listed, with the reason, in the union's doc comment. See [Accessors](#accessors). |
 | `response-unset-nullable` | `omit` | Unset (absent) optional nullable properties (`p?: T \| null`) in server responses: `omit`, `null` (all of them), or a list of fully qualified names written as `null`: a model (`Shop.Widget`, or a template such as `Shop.Page` for every instance) selects its own such properties, inherited ones included; a property (`Shop.Widget.note`, `Shop.Base.note` for every model inheriting it) selects that property. Selection never extends to nested models, so a model reused by requests or nested in a selected model keeps omitting unset properties unless it is named. Responses (bodies, JSON Lines and SSE items) apply it at every depth; `MarshalJSON`, request decoding, merge patch and the Go values are unchanged. Every listed name must select an optional nullable property that a server response writes (directly or nested, in the response visibility); models reachable only from requests, SSE envelope fields outside the serialized data, and properties that the response visibility excludes are rejected. A model-only package with `export-contract: true` can select model properties for its exported response codec. |
 
 ## Data representation
@@ -75,11 +77,11 @@ small vendored runtime that depends only on the Go standard library (Go ≥ 1.24
 | `...Record<T>` in a model | `AdditionalProperties map[string]T` (typed, validated) |
 | `Record<never>` as a value | closed empty struct whose only JSON representation is `{}` |
 | `...Record<never>` in a model (closed object) | struct whose decoder rejects undeclared properties, whatever `unknown-properties` says; the nearest indexer in the `extends` chain decides (inherited, or reopened by `...Record<T>`) |
-| model (`extends` flattened, spread, `is`, template instance) | struct with `MarshalJSON`, `UnmarshalJSON`, `Validate` (and `ValidateWith`), `ApplyDefaults` |
+| model (`extends` flattened, spread, `is`, template instance) | struct with `MarshalJSON`, `UnmarshalJSON`, `Validate` (and `ValidateWith`), `ApplyDefaults`; `Get<Field>()` getters of defaulted optional properties with `default-getters` |
 | enum, `"a" \| "b"` | defined type with constants (closed: undeclared values rejected) |
 | enum mixing string and number members | closed sum type of the literal values (`New<E><Member>(v)`, checked by `Validate`) |
 | `"a" \| "b" \| string` | open enum (any string) |
-| other unions | sum type: `New<U><Variant>(v)`, `Kind()`, `As<Variant>()`; variants are named after the union variant, else the variant type (`AsWidget`, `AsStringMap` for `Record<string>`, `AsStringArray`) |
+| other unions | sum type: `New<U><Variant>(v)`, `Kind()`, `As<Variant>()`, and `Get<Field>()` accessors of shared properties with `union-accessors`; variants are named after the union variant, else the variant type (`AsWidget`, `AsStringMap` for `Record<string>`, `AsStringArray`) |
 | `@discriminator` base with derived models | `<Base>Union` (undeclared values decode into the base model) |
 | custom scalar | defined Go type with `Validate` for the whole constraint chain |
 | model under a lifecycle visibility (`WidgetCreate`, `WidgetRead`, …) | variant struct, only when the property set differs (`@typespec/http` `createMetadataInfo`) |
@@ -147,7 +149,9 @@ options:
   representation options. The consumer computes the same fingerprint from its own program and
   rejects a mapping whose declaration differs: changed sources or versions, augment decorators,
   models derived from a shared `@discriminator` base (which would change `PetUnion`), or different
-  `unknown-properties`, `optional-properties`, `integer-type` or `invisible-properties`.
+  `unknown-properties`, `optional-properties`, `integer-type`, `invisible-properties`,
+  `default-getters` or `union-accessors` (the accessor options are recorded only when enabled, so
+  contracts written without them are unchanged).
   Mapped names that the shared package does not declare are rejected.
 * **Anonymous types** are identified by where they are written (the containing declaration, the
   path to the type expression, template arguments, visibility projection), so structurally
@@ -413,6 +417,66 @@ numbers (`integer`, `numeric`, `decimal`, numeric durations) are limited to 10,0
 digits and an exponent within ±10,000 (`tsgo.MaxExactDigits`, `tsgo.MaxExactExponent`): conversion
 cost grows superlinearly, so larger inputs are rejected rather than allowed to exhaust CPU.
 `@format` is a hint (TypeSpec semantics) and is not enforced.
+
+## Accessors
+
+Two opt-in options add read-only methods. Fields, encoding, presence and `ApplyDefaults` are
+unchanged, and without the options the generated code is exactly what it was.
+
+**Default-aware getters** (`default-getters: true`). Each optional property with a declared
+default gets `Get<Field>() T`, also in derived models (inherited properties) and visibility
+projections (`WidgetCreate`):
+
+```go
+w.GetSize()  // *w.Size when present, otherwise the default
+w.GetNote()  // tsgo.Nullable[string]: an explicit null stays null, absent reads as the default
+```
+
+* A present value is returned as stored, an explicit `null` included (slices and maps are not
+  copied). For an absent property the default is decoded on every call, which is the value
+  `ApplyDefaults` would store, so the result never shares memory with the model or other results.
+* Getters do not apply nested defaults to a present value; nested models have their own getters
+  (`w.GetInner().GetX()`).
+* Required properties, optional properties without a default and merge-patch models (where
+  absent means "unchanged") have no getters.
+* The name is `Get` and the field name. Fields keep their names: when `Get<Field>` is already a
+  field or another method, `_` is appended until it is free (properties `getSize` and `size`
+  give the field `GetSize` and the getter `GetSize_`).
+
+**Union accessors** (`union-accessors: true`). A union gets `Get<Field>() (T, bool)` for each
+property that every variant has and reads the same way:
+
+```go
+name, ok := shape.GetName()  // ok is false only when no variant is set (a zero Shape)
+sides, _ := shape.GetSides() // the held variant's value, or that variant's own default
+color, _ := shape.GetColor() // *Color: nil when the held variant has no color
+```
+
+A property gets an accessor when, over all variants (the default variant of a `@discriminated`
+union and the base model of a `<Base>Union` included):
+
+* every variant is a model or a union. Nested unions and derived models with their own
+  discriminator contribute the properties of their own accessors. A union with another kind of
+  variant (a scalar, an enum, an array, …), or one that contains itself through union variants,
+  has no accessors;
+* every variant has the property (by JSON name), and in none is it a constant: a property such
+  as `kind: "cat"` has no Go field, and `Kind()` identifies the variant;
+* every variant reads it as the same Go type, with the same nullability and presence. Required
+  and defaulted properties read as `T` (a defaulted property as its effective value, using the
+  held variant's default); optional properties without a default read as `*T`, nil when absent.
+  Named types must be the same declaration (`Widget` and `WidgetCreate` differ). Declared types
+  with the same Go type are compatible (`url` and `string`, different `@encode` encodings).
+
+Properties that every variant has but that do not meet these rules are listed, with the reason,
+in the union's doc comment, for example `"area": Go types differ (float64 in Circle, float32 in
+Square)`. For `envelope: "object"` the accessors read the variant value, not the envelope. The
+second result is `false`, with the zero value, only for a union with no variant set; no default
+is returned for it. The name is `Get` and the first variant's field name, with `_` appended on a
+collision, in the order of the first variant's properties. Without `default-getters`, the
+accessors decode variant defaults themselves; with it, they call the variant getters.
+
+Shared packages must use the same values of both options as their consumers, because the shared
+types carry the methods (see [Shared packages](#shared-packages)).
 
 ## Strict server
 

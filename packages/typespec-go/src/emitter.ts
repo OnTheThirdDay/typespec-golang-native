@@ -77,6 +77,8 @@ export async function generateGo(program: Program, options: GoEmitterOptions): P
     floatFormat: options["float-format"] ?? "shortest",
     minimalEscaping: options["string-escaping"] === "minimal",
     orderedRecords: !!options["ordered-records"],
+    defaultGetters: !!options["default-getters"],
+    unionAccessors: !!options["union-accessors"],
   });
   let xmlLib: typeof import("@typespec/xml") | undefined;
   try {
@@ -124,6 +126,7 @@ export async function generateGo(program: Program, options: GoEmitterOptions): P
   for (const name of g.unmatchedResponseNullNames(responseDecls)) {
     diagnostics.push(createDiagnostic({ code: "invalid-option", target: program.getGlobalNamespaceType(), format: { reason: `'response-unset-nullable' names '${name}', which selects no optional nullable property written by a server response (unknown, not optional and nullable, or reachable only from requests)` } }));
   }
+  g.renameResponseMethodFields();
   checkInfiniteTypes(g);
   diagnostics.push(...g.diagnostics);
   if (diagnostics.some((d) => d.severity === "error")) return { files, diagnostics };

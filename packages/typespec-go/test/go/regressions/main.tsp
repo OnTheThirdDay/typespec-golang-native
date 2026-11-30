@@ -77,3 +77,9 @@ model Precise { fraction: Fraction; point: 0.3; }
 // with the wire token exactly, before binary rounding.
 model MoreLiterals { pair: 0.5 | 1.5; mixed: 0.7 | string; }
 @route("/literal") @get op literalQuery(@query q: 0.25): void;
+
+// Properties, parameters and headers spelled like generated methods: fields and methods keep
+// distinct names (ValidateWith_, ValidateWithParam, VisitMethodNamesResponseHeader). Without
+// response nulls the model has no MarshalResponseJSON method, so that field keeps its name.
+model MethodNames { validateWith?: string; marshalResponseJSON?: string | null; applyDefaults?: int32; }
+@route("/method-names") @post op methodNames(@query validateWith?: string, @body body: MethodNames): { @header visitMethodNamesResponse: string; @body body: MethodNames; };
