@@ -982,7 +982,7 @@
           "packages/typespec-go/test/examples.test.ts#petstore",
           "examples/petstore/main_test.go#TestAuthorizationBeforeBodyDecoding",
           "examples/pokeapi/main_test.go#TestRouterRegistersEveryOperation",
-          "packages/typespec-go/test/real-world.test.ts#GitHub: the whole server builds, registers and dispatches overlapping routes",
+          "packages/typespec-go/test/real-world.test.ts#GitHub: the whole server generates and type-checks",
           "packages/typespec-go/test/real-world/expected.json#vnd.github.object",
           "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestVoidBodies",
           "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestIntegerEncodedTimes",
