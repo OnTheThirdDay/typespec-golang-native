@@ -27,3 +27,18 @@ jobs:
       - run: node tools/go-race.mjs
       - run: npm run test:packed
       - run: git diff --exit-code
+  # Large real-world contracts (GitHub REST, OpenAI), downloaded at a pinned commit.
+  real-world:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.7
+          cache-dependency-path: packages/typespec-go/runtime/go.sum
+      - run: npm ci
+      - run: npm run test:real-world

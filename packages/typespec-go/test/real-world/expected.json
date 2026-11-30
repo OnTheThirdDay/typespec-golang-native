@@ -1,0 +1,18 @@
+{
+  "github": [
+    "1 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'application/vnd.github.object' with body GitHub.content-tree is not supported (JSON, text/* strings and binary bytes are)"
+  ],
+  "openai": [
+    "1 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.CreateChatCompletionStreamResponse: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants",
+    "1 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.CreateCompletionResponse: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants",
+    "1 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.CreateSpeechResponseStreamEvent: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants",
+    "1 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.CreateTranscriptionResponseStreamEvent: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants",
+    "1 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.ImageGenStreamEvent: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants",
+    "2 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.BetaResponseStreamEvent: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants",
+    "2 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.ImageEditStreamEvent: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants",
+    "2 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.ResponseStreamEvent: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants",
+    "2 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.SessionEvent: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants",
+    "2 × unsupported-pattern: Pattern '^(?![\\s\\S]*[\\r\\n])[a-zA-Z0-9_.-]+$' uses ECMAScript regular expression features that Go's RE2 engine does not implement (lookaround assertions).",
+    "3 × unsupported-http: HTTP feature not supported by the Go strict server: response media type 'text/event-stream' with body OpenAI.AssistantStreamEvent: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants"
+  ]
+}

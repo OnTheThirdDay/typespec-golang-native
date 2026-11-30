@@ -27,6 +27,9 @@ const nullableRejections = new Map<string, string>([
   // The XML record property is optional. Adding explicit JSON null has no XML spelling here.
   ["packages/typespec-go/test/go/ordered", "XML: nullable properties have no XML representation"],
   ["packages/typespec-go/test/go/closed", "form field 'tags' has no text representation"],
+  // Repeated form fields (an array) and scalar form fields have no spelling of null.
+  ["packages/typespec-go/test/go/openapi-imports", "form field 'tags' has no text representation"],
+  ["examples/petstore", "form field 'id' has no text representation"],
   ["packages/typespec-go/test/go/server", "form field 'tags' has no text representation"],
   ["packages/typespec-go/test/go/sse-nested", "SSE: text events require a declared text codec"],
   ["node_modules/@typespec/http-specs/specs/payload/pageable", "XML: nullable properties have no XML representation"],
@@ -44,7 +47,7 @@ function specs(): string[] {
     }
   };
   walk(join(repo, "node_modules", "@typespec", "http-specs", "specs"));
-  out.push(join(repo, "examples", "widget-service", "main.tsp"), join(import.meta.dirname, "layout", "main.tsp"));
+  out.push(...["widget-service", "petstore", "pokeapi"].map((e) => join(repo, "examples", e, "main.tsp")), join(import.meta.dirname, "layout", "main.tsp"));
   return out;
 }
 

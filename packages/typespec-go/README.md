@@ -68,7 +68,7 @@ small vendored runtime that depends only on the Go standard library (Go ≥ 1.24
 |---|---|
 | `string`, `boolean`, `int8`…`uint64`, `float32`, `float64` | Go built-ins (`float` → `float64`, `safeint` → `int64` + range check) |
 | `integer` / `numeric`, `decimal`, `decimal128` | `tsgo.Integer` (big.Int), or `int64` with `integer-type: int64` / `tsgo.Decimal` (exact decimal text) |
-| `utcDateTime`, `offsetDateTime` / `plainDate` / `plainTime` / `duration` | `time.Time` / `tsgo.Date` / `tsgo.TimeOfDay` / `tsgo.Duration` (ISO 8601 components) |
+| `utcDateTime`, `offsetDateTime` / `plainDate` / `plainTime` / `duration` | `time.Time` / `tsgo.Date` / `tsgo.TimeOfDay` / `tsgo.Duration` (ISO 8601 components); Unix timestamps and numeric durations may be stored as `int32`, `int64`, `integer` or `safeint` (`integer` and `safeint` use int64; durations also floats) |
 | `bytes` | `[]byte` (base64 / base64url in JSON, raw for binary bodies) |
 | `unknown` | `json.RawMessage` (any well-formed JSON, kept verbatim) |
 | `prop: T` / `prop?: T` / `prop: T \| null` / `prop?: T \| null` | `T` / `*T` / `tsgo.Nullable[T]` / `*tsgo.Nullable[T]` — absent, null, zero and value are all distinct |
@@ -81,7 +81,7 @@ small vendored runtime that depends only on the Go standard library (Go ≥ 1.24
 | enum, `"a" \| "b"` | defined type with constants (closed: undeclared values rejected) |
 | enum mixing string and number members | closed sum type of the literal values (`New<E><Member>(v)`, checked by `Validate`) |
 | `"a" \| "b" \| string` | open enum (any string) |
-| other unions | sum type: `New<U><Variant>(v)`, `Kind()`, `As<Variant>()`, and `Get<Field>()` accessors of shared properties with `union-accessors`; variants are named after the union variant, else the variant type (`AsWidget`, `AsStringMap` for `Record<string>`, `AsStringArray`) |
+| other unions | sum type: `New<U><Variant>(v)`, `Kind()`, `As<Variant>()`, and `Get<Field>()` accessors of shared properties with `union-accessors`; variants are named after the union variant, else the variant type (`AsWidget`, `AsStringMap` for `Record<string>`, `AsStringArray`). With OpenAPI's `@oneOf` (on the union, or on a property whose type is an inline union) a value must be valid for exactly one variant, as JSON Schema's `oneOf` requires: input that several variants accept is rejected when decoding |
 | `@discriminator` base with derived models | `<Base>Union` (undeclared values decode into the base model) |
 | custom scalar | defined Go type with `Validate` for the whole constraint chain |
 | model under a lifecycle visibility (`WidgetCreate`, `WidgetRead`, …) | variant struct, only when the property set differs (`@typespec/http` `createMetadataInfo`) |
@@ -507,8 +507,18 @@ h := api.NewHandler(impl, api.ServerOptions{
   `Accept` (most specific matching media range, then q-value) and `Content-Type` (406/415 when
   none matches). URI expressions with several variables (`{a,b}`) and prefix modifiers (`{s:3}`,
   when `@maxLength` does not exceed the prefix) are supported. Malformed query strings are 400.
+  Routes that overlap without one being more specific (`/runners/deprecations/{version}` and
+  `/runners/{id}/labels`), which `ServeMux` rejects, share one more general pattern and are
+  dispatched with literal segments first (OpenAPI: concrete paths before templated ones).
+* Parameters: a nullable parameter (`@query after?: string | null`, common in OpenAPI imports)
+  is bound as its non-null type, since a query string cannot carry null. A union of scalars
+  and arrays of scalars (`string | string[]`, `integer | string`) is a sum type bound by the
+  union policy: the first variant, in declaration order, that decodes and satisfies its
+  constraints, else the first that decodes (`?tags=a` is the string, `?tags=a&tags=b` the array).
 * Bodies: JSON (`*/*+json`), text, binary, `Http.File`, multipart/form-data (model and tuple
-  form; requests and responses), `application/x-www-form-urlencoded` (requests and responses), XML
+  form; requests and responses), `application/x-www-form-urlencoded` (requests and responses;
+  object-valued fields, such as a nested model or an array of models, are JSON text, OpenAPI's
+  default for form fields), `@body body: void` (no body), XML
   (`@typespec/xml` rules), JSON merge patch, server-sent events (`SSEStream<E>` →
   `iter.Seq[tsgo.SSE[E]]`, flushed per event; union-typed event variants, nested `@data` envelopes and text events of any type with a text form allowed) and JSON Lines
   (`JsonlStream<T>`: `iter.Seq[T]` responses, lazily decoded `iter.Seq2[T, error]` requests).

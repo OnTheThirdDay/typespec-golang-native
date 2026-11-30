@@ -15,7 +15,8 @@
     "test:openai": "npm run test:openai -w @onthethirdday/typespec-structured-output",
     "test:cross": "vitest run --config tests/vitest.config.ts",
     "test:packed": "npm run build && node tools/packed-install.mjs",
-    "test:race": "npm run build && npm exec -w @onthethirdday/typespec-go -- vitest run test/go.test.ts test/external.test.ts && node tools/go-race.mjs"
+    "test:race": "npm run build && npm exec -w @onthethirdday/typespec-go -- vitest run test/go.test.ts test/external.test.ts && node tools/go-race.mjs",
+    "test:real-world": "npm run build && npm exec -w @onthethirdday/typespec-go -- vitest run test/real-world.test.ts --mode real-world"
   },
   "devDependencies": {
     "@types/node": "22.10.2",

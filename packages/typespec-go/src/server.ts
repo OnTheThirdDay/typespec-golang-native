@@ -7,7 +7,7 @@
  * oapi-codegen pkg/codegen/templates/strict/*.tmpl at commit 977b0d44 (Apache-2.0, see
  * THIRD_PARTY_NOTICES.md) and extended. See docs/reuse-assessment.md.
  */
-import { type Model, type ModelProperty, type Operation, type Program, type Type, getDoc, getEncode, isArrayModelType, resolveEncodedName } from "@typespec/compiler";
+import { type Model, type ModelProperty, type Operation, type Program, type Type, getDoc, getEncode, isArrayModelType, isVoidType, resolveEncodedName } from "@typespec/compiler";
 import {
   type HttpOperation,
   type HttpOperationResponse,
@@ -71,8 +71,8 @@ interface ParamField {
   rest?: boolean;
   /** Complex routes: the RFC 6570 expansion capturing this parameter. */
   expansion?: { op: string; explode: boolean; group: number };
-  /** Records (map) and models in parameters. */
-  shape: "value" | "array" | "record" | "model";
+  /** Records (map), models and unions of scalars and arrays in parameters. */
+  shape: "value" | "array" | "record" | "model" | "union";
   constraints: Constraints;
   defaultJson?: string;
   /** The Content-Type header parameter: filled from content negotiation. */
@@ -148,6 +148,18 @@ interface OpModel {
   doc?: string;
 }
 
+/**
+ * Text form of a form-body field value: its text codec, or for objects (models, unions, records,
+ * tuples, unknown) its JSON text, OpenAPI's default for object-valued form fields.
+ */
+function formText(t: GoType): string | undefined {
+  if (t.text) return t.text;
+  // A nullable object is JSON text too: null is the JSON value null.
+  const v = t.cat === "nullable" ? t.elem! : t;
+  const object = v.cat === "map" || v.expr === "json.RawMessage" || (v.cat === "named" && ["model", "poly", "union", "tuple"].includes(v.decl?.kind ?? ""));
+  return object ? `tsgo.JSONText(${t.codec})` : undefined;
+}
+
 export class GoServerGenerator {
   readonly ops: OpModel[] = [];
   private readonly usedOpNames = new Set<string>();
@@ -183,8 +195,9 @@ export class GoServerGenerator {
     const auth = resolveAuthentication(service);
     for (const op of service.operations) {
       try {
-        const m = this.operation(op, used, auth.operationsAuth.get(op.operation) ?? auth.defaultAuth);
-        this.ops.push(m);
+        // A type the model generator cannot represent has been diagnosed: skip the operation.
+        const m = this.g.guard(() => this.operation(op, used, auth.operationsAuth.get(op.operation) ?? auth.defaultAuth), () => undefined);
+        if (m) this.ops.push(m);
       } catch (e) {
         if (!(e instanceof Unsupported)) throw e;
       }
@@ -227,7 +240,8 @@ export class GoServerGenerator {
       }
       model.params.push(this.param(op, p, model, vis, usedFields));
     }
-    if (op.parameters.body) model.body = this.body(op.parameters.body, vis, `${goName}RequestBody`, o, "request");
+    // `@body body: void` declares that there is no body.
+    if (op.parameters.body && !isVoidType(op.parameters.body.type)) model.body = this.body(op.parameters.body, vis, `${goName}RequestBody`, o, "request");
     for (const r of op.responses) this.responses(model, r);
     return model;
   }
@@ -400,16 +414,23 @@ export class GoServerGenerator {
     while (used.has(goName)) goName += "Param";
     used.add(goName);
     const ctx = { vis, hint: model.goName + goName, site: prop };
-    const type = this.g.guard(() => this.g.paramScalar(prop, p.type, ctx), () => undefined as any as GoType);
+    let type = this.g.guard(() => this.g.paramScalar(prop, p.type, ctx), () => undefined as any as GoType);
     if (!type) throw new Unsupported();
+    // Parameters have no representation of null: `q?: T | null` receives exactly the values of T.
+    if (type.cat === "nullable") type = type.elem!;
     const isArray = type.cat === "array";
     const elem = isArray || type.cat === "map" ? type.elem : undefined;
-    const shape: ParamField["shape"] = isArray ? "array" : type.cat === "map" ? "record" : type.decl?.kind === "model" ? "model" : "value";
-    if (type.cat === "nullable") this.unsupported(prop, `nullable ${p.type} parameter '${p.name}' has no wire representation of null`);
+    const union = type.decl?.kind === "union" && !type.text && !type.decl.discriminator;
+    const shape: ParamField["shape"] = isArray ? "array" : type.cat === "map" ? "record" : type.decl?.kind === "model" ? "model" : union ? "union" : "value";
     if (shape === "model") {
       if (p.type !== "query" && p.type !== "path") this.unsupported(prop, `model-typed ${p.type} parameters are not supported`);
       for (const f of type.decl!.fields ?? []) if (!f.never && !f.type.text && !f.sourceText) this.unsupported(prop, `${p.type} object parameter '${p.name}': property '${f.json}' has no text representation`);
       if (type.decl!.additional && !type.decl!.additional.text) this.unsupported(prop, `${p.type} object parameter '${p.name}': additional properties have no scalar text representation`);
+    } else if (shape === "union") {
+      // Each variant binds as a scalar or an array of scalars (`string | string[]`, `integer | string`).
+      for (const v of type.decl!.variants ?? []) {
+        if (!(v.type.cat === "array" ? v.type.elem!.text : v.type.text)) this.unsupported(prop, `${p.type} parameter '${p.name}': union variant ${v.name} has no text representation`);
+      }
     } else {
       const textOf = elem ? elem.text : type.text;
       if (!textOf) this.unsupported(prop, `${p.type} parameter '${p.name}' of type ${safeName(prop.type)} has no text representation (nested arrays are not supported in parameters)`);
@@ -440,9 +461,10 @@ export class GoServerGenerator {
         this.unsupported(prop, `model path parameter '${p.name}': reserved or exploded label expansion does not uniquely delimit fields`);
       }
       if (model.route.complex) {
+        if (shape === "union") this.unsupported(prop, `union path parameter '${p.name}' needs a simple path segment`);
         f.expansion = exp;
       } else {
-        if (shape !== "value" && shape !== "array") this.unsupported(prop, `${shape} path parameter '${p.name}' needs a template expansion`);
+        if (shape !== "value" && shape !== "array" && shape !== "union") this.unsupported(prop, `${shape} path parameter '${p.name}' needs a template expansion`);
         const tplSegs = model.op.uriTemplate.replace(/\{[?&][^}]*\}.*$/, "").split("/").slice(1);
         const idx = tplSegs.findIndex((x) => x.replace(/^\{\+?/, "").replace(/\*?\}$/, "") === p.name);
         f.segment = idx;
@@ -536,7 +558,7 @@ export class GoServerGenerator {
       else if (lc === "application/x-www-form-urlencoded" && type.decl?.kind === "model") {
         for (const f of type.decl.fields ?? []) {
           const t = f.type.cat === "array" ? f.type.elem! : f.type;
-          if (!f.never && !t.text) this.unsupported(f.prop, `form field '${f.json}' has no text representation`);
+          if (!f.never && !formText(t)) this.unsupported(f.prop, `form field '${f.json}' has no text representation`);
         }
         const add = type.decl.additional;
         if (add && this.g.orderedRecords) this.unsupported(site, "form additional properties have no ordered representation (option ordered-records)");
@@ -551,6 +573,7 @@ export class GoServerGenerator {
       }
       else if ((type.expr === "string" || (lc.startsWith("text/") && type.text)) && !/xml|form-urlencoded|multipart/.test(lc)) media.set(c, "text"); // raw text (e.g. text/plain, application/jsonl)
       else if (type.expr === "[]byte" && !/xml|form-urlencoded/.test(lc)) media.set(c, "binary");
+      else if (/^text\/event-stream$/i.test(c)) this.unsupported(site, `${dir} media type '${c}' with body ${safeName(b.type)}: a model or union body does not say what the data of each event is; declare the stream as SSEStream<Events> (@typespec/sse) with @events variants`);
       else this.unsupported(site, `${dir} media type '${c}' with body ${safeName(b.type)} is not supported (JSON, text/* strings and binary bytes are)`);
     }
     const metadataOnly = dir === "request" && !b.isExplicit && declared.kind === "Model" && [...allProps(declared)].length > 0
@@ -608,7 +631,7 @@ export class GoServerGenerator {
           sse: stream,
         };
       } else {
-        body = c.body ? this.body(c.body, Visibility.Read, `${model.goName}${tag}ResponseBody`, model.op.operation, "response") : undefined;
+        body = c.body && !isVoidType(c.body.type) ? this.body(c.body, Visibility.Read, `${model.goName}${tag}ResponseBody`, model.op.operation, "response") : undefined;
       }
       const kinds = body ? [...new Set(body.media.values())] : [];
       const bodyTag = kinds.length === 1 ? { json: "JSON", text: "Text", binary: "Binary", file: "File", multipart: "Multipart", xml: "XML", sse: "Stream", jsonl: "Stream", form: "Form" }[kinds[0]] : kinds.length ? "Body" : "";
@@ -665,8 +688,26 @@ export class GoServerGenerator {
       list.push(o);
       groups.set(o.pattern, list);
     }
-    return [...groups.entries()].map(([pattern, ops]) => {
-      const sorted = [...ops].sort((a, b) => b.route.literalLength - a.route.literalLength);
+    // Routes that overlap without one being more specific (`/runners/deprecations/{id}` and
+    // `/runners/{id}/labels`), which ServeMux rejects, share one more general pattern; the
+    // dispatcher then selects the operation, literal segments first (see routePrecedence).
+    let merged = [...groups.entries()].map(([pattern, ops]) => ({ pattern, ops }));
+    for (let changed = true; changed; ) {
+      changed = false;
+      search: for (let i = 0; i < merged.length; i++) {
+        for (let j = i + 1; j < merged.length; j++) {
+          const [ma, pa] = merged[i].pattern.split(" ");
+          const [mb, pb] = merged[j].pattern.split(" ");
+          if (ma !== mb || (pa !== pb && !ambiguous(pa, pb))) continue;
+          merged[i] = { pattern: `${ma} ${generalize(pa, pb)}`, ops: [...merged[i].ops, ...merged[j].ops] };
+          merged.splice(j, 1);
+          changed = true;
+          break search;
+        }
+      }
+    }
+    return merged.map(({ pattern, ops }) => {
+      const sorted = [...ops].sort((a, b) => routePrecedence(a.route.mux, b.route.mux) || b.route.literalLength - a.route.literalLength);
       const dispatch = sorted.length > 1 || sorted[0].route.complex || sorted[0].route.literalQuery.length > 0;
       return { pattern, ops: sorted, dispatch };
     });
@@ -1088,7 +1129,7 @@ export class GoServerGenerator {
           if (f.optional) code.open(`if ${field} != nil {`);
           if (f.type.cat === "array") code.open(`for _, item := range ${f.optional ? "*" : ""}${field} {`);
           else code.open("{").line(`item := ${f.literal ? `${f.type.expr}(${f.literal.value})` : (f.optional ? "*" : "") + field}`);
-          code.line(`s, err := ${item.text}.Format(item)`);
+          code.line(`s, err := ${formText(item)}.Format(item)`);
           code.open("if err != nil {").line("return err").close();
           code.line(`form.Add(${key}, s)`);
           code.close();
@@ -1331,6 +1372,44 @@ export class GoServerGenerator {
       out.close();
       return;
     }
+    if (p.shape === "union") {
+      // Each variant decodes with the binding of its shape; tsgo.BindUnionParam selects one.
+      const N = p.type.expr;
+      const seg = `tsgo.PathSegment(segs, ${p.segment}, ${p.rest ? "true" : "false"})`;
+      const style = goString(p.style ?? "simple");
+      out.open("{");
+      out.open(`v, present, err := tsgo.BindUnionParam([]tsgo.ParamVariant[${N}]{`);
+      for (const vr of p.type.decl!.variants ?? []) {
+        const array = vr.type.cat === "array";
+        const t = array ? vr.type.elem!.text! : vr.type.text!;
+        let call: string;
+        if (p.location === "path") {
+          const decode = array ? `tsgo.DecodePathArray(${seg}, ${wire}, ${style}, ${p.explode}, ${t})` : p.rest || p.allowReserved ? `tsgo.DecodePathReserved(${seg}, ${t})` : `tsgo.DecodePathValue(${seg}, ${wire}, ${style}, ${p.explode}, ${t})`;
+          call = `x, err := ${decode}`;
+        } else if (p.location === "query") {
+          call = `x, present, err := ${array ? (p.explode ? `tsgo.DecodeQueryArray(q, ${wire}, "", true, ${t})` : `tsgo.DecodeQueryList(r.URL.RawQuery, ${wire}, ${t})`) : `tsgo.DecodeQueryValue(q, ${wire}, ${t})`}`;
+        } else if (p.location === "header") {
+          call = `x, present, err := ${array ? `tsgo.DecodeHeaderArray(r.Header, ${wire}, ${t})` : `tsgo.DecodeHeaderValue(r.Header, ${wire}, ${t})`}`;
+        } else {
+          call = `x, present, err := ${array ? `tsgo.DecodeCookieArray(r, ${wire}, ${t})` : `tsgo.DecodeCookieValue(r, ${wire}, ${t})`}`;
+        }
+        // A named array variant (`model Tags is string[]`) is converted from the decoded slice.
+        const value = vr.type.decl?.kind === "array" ? `${vr.type.expr}(x)` : "x";
+        out.open(`{Name: ${goString(vr.name)}, Bind: func() (${N}, bool, error) {`);
+        out.line(call);
+        out.line(`return New${N}${vr.name}(${value}), ${p.location === "path" ? "true" : "present"}, err`);
+        out.close("}},");
+      }
+      out.close("})");
+      out.open("if err != nil {").lines_(fail("err")).close();
+      if (p.optional) out.open("if present {").line(`request.${p.goName} = &v`).close();
+      else {
+        out.open("if !present {").lines_(fail(`tsgo.RequiredError("required parameter is missing")`)).close();
+        out.line(`request.${p.goName} = v`);
+      }
+      out.close();
+      return;
+    }
     if (p.location === "query" && (p.shape === "record" || p.shape === "model")) {
       // Exploded records/models own every query parameter not declared elsewhere (including the
       // literal parameters written in the route).
@@ -1395,7 +1474,8 @@ export class GoServerGenerator {
   }
 
   /** Bind the flat property table of a form body or object-valued path or query parameter. */
-  private emitTextFields(d: Decl, nameOf: (p: ModelProperty) => string, fail: (err: string) => string[], out: Code): void {
+  private emitTextFields(d: Decl, nameOf: (p: ModelProperty) => string, fail: (err: string) => string[], out: Code, form = false): void {
+    const text = (t: GoType) => (form ? formText(t) : t.text);
     const fields = d.fields ?? [];
     const names = [...fields.map(f => nameOf(f.prop)), ...(d.ignored ?? []).map(nameOf)].map(goString).join(", ");
     const never = fields.filter(f => f.never).map(f => goString(nameOf(f.prop))).join(", ");
@@ -1404,8 +1484,8 @@ export class GoServerGenerator {
       out.open(`if err := tsgo.CheckObjectKeys(vals, ${closed}, []string{${names}}, []string{${never}}); err != nil {`).lines_(fail("err")).close();
     }
     const decode = (t: GoType, name: string) => t.cat === "array"
-      ? `tsgo.DecodeQueryArray(vals, ${name}, "", true, ${t.elem!.text})`
-      : `tsgo.DecodeQueryValue(vals, ${name}, ${t.text})`;
+      ? `tsgo.DecodeQueryArray(vals, ${name}, "", true, ${text(t.elem!)})`
+      : `tsgo.DecodeQueryValue(vals, ${name}, ${text(t)})`;
     for (const f of fields) {
       if (f.never) continue;
       const name = goString(nameOf(f.prop));
@@ -1503,7 +1583,7 @@ export class GoServerGenerator {
           o2.open("if err != nil {").line("return tsgo.BodyError(err)").close();
           o2.line(`var v ${b.type.expr}`);
           this.emitTextFields(b.type.decl!, p => resolveEncodedName(this.program, p, "application/x-www-form-urlencoded"),
-            err => [`return tsgo.BodyError(${err})`], o2);
+            err => [`return tsgo.BodyError(${err})`], o2, true);
           o2.line(assign("v"));
           break;
         }
@@ -1619,6 +1699,47 @@ function* allProps(m: Model): Iterable<ModelProperty> {
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const isWildSegment = (s: string) => /^\{p\d+\}$/.test(s);
+const isRestSegment = (s: string) => /^\{p\d+\.\.\.\}$/.test(s);
+
+/**
+ * The most specific ServeMux pattern matching every path of two patterns: their common literal
+ * segments, a wildcard where they differ, and a trailing wildcard from the first position where
+ * either has a trailing wildcard or ends.
+ */
+function generalize(a: string, b: string): string {
+  const sa = a.split("/").slice(1);
+  const sb = b.split("/").slice(1);
+  const out: string[] = [];
+  let n = 0;
+  for (let i = 0; i < Math.max(sa.length, sb.length); i++) {
+    const x = sa[i];
+    const y = sb[i];
+    if (x === undefined || y === undefined || isRestSegment(x) || isRestSegment(y)) {
+      out.push(`{p${n++}...}`);
+      break;
+    }
+    out.push(x === y && !isWildSegment(x) ? x : `{p${n++}}`);
+  }
+  return "/" + out.join("/");
+}
+
+/**
+ * Order of two routes sharing a dispatcher: at the first segment where they differ, a literal
+ * segment comes before a wildcard and a wildcard before a trailing wildcard (OpenAPI: concrete
+ * paths are matched before templated ones). 0 when no segment decides.
+ */
+function routePrecedence(a: string, b: string): number {
+  const sa = a.split("/").slice(1);
+  const sb = b.split("/").slice(1);
+  const rank = (s: string | undefined) => (s === undefined ? 3 : isRestSegment(s) ? 2 : isWildSegment(s) ? 1 : 0);
+  for (let i = 0; i < Math.max(sa.length, sb.length); i++) {
+    const d = rank(sa[i]) - rank(sb[i]);
+    if (d !== 0 && rank(sa[i]) !== 3 && rank(sb[i]) !== 3) return d;
+  }
+  return 0;
 }
 
 /** Two ServeMux patterns overlap without one being more specific (ServeMux would panic). */

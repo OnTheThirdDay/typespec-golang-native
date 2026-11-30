@@ -58,6 +58,19 @@ func MarshalerText[T encoding.TextMarshaler, PT interface {
 	}
 }
 
+// JSONText is the text form of a value as its JSON text: OpenAPI's default for object-valued
+// fields of form bodies (the Encoding Object's contentType application/json).
+func JSONText[T any](c Codec[T]) TextCodec[T] {
+	return TextCodec[T]{
+		Format: func(v T) (string, error) {
+			b, err := c.Encode(v)
+			return string(b), err
+		},
+		Parse: func(s string) (T, error) { return c.Decode([]byte(s)) },
+		Name:  "JSON",
+	}
+}
+
 // JSONString wraps a text codec into a JSON codec that uses JSON strings.
 func JSONString[T any](tc TextCodec[T]) Codec[T] {
 	return Codec[T]{

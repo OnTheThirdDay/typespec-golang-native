@@ -149,6 +149,53 @@ func DecodeUnion(data []byte, variants []UnionVariant) error {
 	return unionFailure(data, kind, failed, consts)
 }
 
+// DecodeOneOfUnion decodes an undiscriminated union declared with OpenAPI's @oneOf: the value
+// must be valid for exactly one variant (it decodes and satisfies the variant's declared
+// constraints), as JSON Schema's oneOf requires. Every applicable variant is tried. A value that
+// several variants accept is rejected with a ProblemUnion error naming them. Otherwise the result
+// is DecodeUnion's: the one valid variant, else the first variant that decodes (Validate then
+// reports its constraint violations), else the failures of the variants.
+func DecodeOneOfUnion(data []byte, variants []UnionVariant) error {
+	kind := ProbeJSONKind(data)
+	var failed []VariantError
+	var consts [][]UnionConst
+	var valid, invalid func()
+	var accepted []string
+	for _, v := range variants {
+		if v.Kinds != nil && !containsKind(v.Kinds, kind) {
+			continue
+		}
+		commit, _, err := v.Try(data)
+		switch {
+		case commit == nil:
+			failed = append(failed, VariantError{Variant: v.Name, Err: err})
+			consts = append(consts, v.Consts)
+		case err != nil:
+			if invalid == nil {
+				invalid = commit
+			}
+		default:
+			accepted = append(accepted, v.Name)
+			if valid == nil {
+				valid = commit
+			}
+		}
+	}
+	switch {
+	case len(accepted) > 1:
+		return &DecodeError{Err: &DecodeProblem{Kind: ProblemUnion, Got: kind.String(), Message: fmt.Sprintf("the value matches %d variants of a oneOf union (%s); exactly one must match", len(accepted), strings.Join(accepted, ", "))}}
+	case valid != nil:
+		valid()
+		return nil
+	case invalid != nil:
+		invalid()
+		return nil
+	case len(failed) == 0:
+		return &DecodeError{Err: &DecodeProblem{Kind: ProblemUnion, Got: kind.String(), Message: fmt.Sprintf("no union variant accepts a JSON %s", kind)}}
+	}
+	return unionFailure(data, kind, failed, consts)
+}
+
 // unionFailure selects the variant failures worth reporting, using only the constant properties
 // declared by the variants.
 func unionFailure(data []byte, kind JSONKind, failed []VariantError, consts [][]UnionConst) error {

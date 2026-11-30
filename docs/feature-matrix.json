@@ -381,6 +381,26 @@
       }
     },
     {
+      "id": "unions.oneof",
+      "area": "Types",
+      "feature": "OpenAPI @oneOf (exactly one variant must match)",
+      "go": {
+        "status": "supported",
+        "notes": "On a union, or on a property whose type is an inline union (as in @typespec/openapi3): every variant is tried and input that several variants accept (decode and satisfy their constraints) is rejected (tsgo.DecodeOneOfUnion); nullable and discriminated unions are exclusive already. Exclusivity is checked when decoding, not on values built in Go.",
+        "tests": [
+          "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestOneOfAcceptsExactlyOneVariant",
+          "examples/pokeapi/main.tsp#@oneOf"
+        ]
+      },
+      "so": {
+        "status": "unsupported",
+        "notes": "Rejected (unsupported-decorator): Pydantic unions are anyOf.",
+        "tests": [
+          "packages/typespec-structured-output/test/fixtures/neg-oneof/expected-diagnostics.json#unsupported-decorator"
+        ]
+      }
+    },
+    {
       "id": "polymorphism",
       "area": "Types",
       "feature": "@discriminator inheritance (single, nested, enum discriminators)",
@@ -786,7 +806,7 @@
       "feature": "Path, query, header, cookie parameters (arrays, records, flat models in path and query, encodings)",
       "go": {
         "status": "restricted",
-        "notes": "Nullable parameters (no wire form for null) and record/model header and cookie parameters are rejected. Flat path models use RFC 6570 key/value pairs and the declared field codecs. Nested fields, reserved expansion and exploded label expansion for models are diagnosed.",
+        "notes": "Nullable parameters are bound as their non-null type (no wire form for null); unions of scalars and arrays of scalars bind by the union policy; record/model header and cookie parameters are rejected. Flat path models use RFC 6570 key/value pairs and the declared field codecs. Nested fields, reserved expansion and exploded label expansion for models are diagnosed.",
         "tests": [
           "packages/typespec-go/test/go/server/server_test.go#TestQueryHeaderBindingAndDefaults",
           "packages/typespec-go/test/http-specs/results.json#parameters/query",
@@ -796,9 +816,10 @@
           "packages/typespec-go/test/diagnostics.test.ts#model-path",
           "packages/typespec-go/test/diagnostics.test.ts#record-cookie",
           "packages/typespec-go/test/diagnostics.test.ts#record-header",
-          "packages/typespec-go/test/diagnostics.test.ts#nullable-query",
+          "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestNullableAndUnionParameters",
           "packages/typespec-go/test/go/wire-objects/wire_test.go#TestModelPathWire",
-          "packages/typespec-go/test/diagnostics.test.ts#model-path-ambiguous"
+          "packages/typespec-go/test/diagnostics.test.ts#model-path-ambiguous",
+          "packages/typespec-go/test/diagnostics.test.ts#union-param-variant"
         ]
       },
       "so": {
@@ -948,6 +969,34 @@
       },
       "so": {
         "status": "not-applicable"
+      }
+    },
+    {
+      "id": "http.openapi-imports",
+      "area": "HTTP",
+      "feature": "Descriptions imported from OpenAPI (Petstore, PokéAPI, GitHub REST, OpenAI)",
+      "go": {
+        "status": "restricted",
+        "notes": "Petstore (19 operations, implemented and tested) and PokéAPI (102) generate unchanged; GitHub REST (1,281 operations) and OpenAI generate except for constructs rejected by design, each listed in test/real-world/expected.json: a vendor media type without +json, text/event-stream bodies that are models instead of SSEStream, and lookaround patterns. Supported for them: @oneOf, void bodies, integer Unix timestamps, JSON-valued form fields, nullable and union-typed parameters, overlapping routes (dispatched literal segment first), nested collections.",
+        "tests": [
+          "packages/typespec-go/test/examples.test.ts#petstore",
+          "examples/petstore/main_test.go#TestAuthorizationBeforeBodyDecoding",
+          "examples/pokeapi/main_test.go#TestRouterRegistersEveryOperation",
+          "packages/typespec-go/test/real-world.test.ts#GitHub: the whole server builds, registers and dispatches overlapping routes",
+          "packages/typespec-go/test/real-world/expected.json#vnd.github.object",
+          "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestVoidBodies",
+          "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestIntegerEncodedTimes",
+          "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestObjectValuedFormFields",
+          "packages/typespec-go/test/go/forms-nullable/forms_test.go#TestNullableObjectFormField",
+          "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestNullableAndUnionParameters",
+          "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestOverlappingRoutesPreferLiteralSegments",
+          "packages/typespec-go/test/go/openapi-imports/imports_test.go#TestNestedCollections",
+          "packages/typespec-go/test/diagnostics.test.ts#unsupported-body-type"
+        ]
+      },
+      "so": {
+        "status": "not-applicable",
+        "notes": "HTTP services: Structured Output schemas are unaffected."
       }
     },
     {

@@ -106,7 +106,7 @@ remove previously emitted schemas.
 
 * `test/fixtures/*`: 50 paired TypeSpec/Pydantic cases (including ports of the OpenAI SDK's own
   `test_pydantic.py` models) compared byte-structurally with committed reference output of
-  Pydantic 2.14.4 + openai 3.59.0, in both `strict` and `pydantic` mode; 33 fail-closed fixtures.
+  Pydantic 2.14.4 + openai 3.59.0, in both `strict` and `pydantic` mode; 34 fail-closed fixtures.
 * `test/oracle.test.ts`: leaf keyword parity with the official `@typespec/json-schema` emitter.
 * `tools/pydantic-reference/generate.py` (Python, only for refreshing fixtures):
   `npm run refresh:pydantic-fixtures` at the repository root.

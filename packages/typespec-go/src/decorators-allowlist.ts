@@ -141,6 +141,8 @@ const HANDLED = new Set([
   "TypeSpec.OpenAPI.@operationId",
   "TypeSpec.OpenAPI.@tagMetadata",
   "TypeSpec.OpenAPI.@defaultResponse",
+  // exactly one variant must match (enforced by the union decoder, see Decl.oneOf)
+  "TypeSpec.OpenAPI.@oneOf",
   // XML representation (XML payloads themselves are rejected at the HTTP layer)
   "TypeSpec.Xml.@name",
   "TypeSpec.Xml.@attribute",
@@ -161,6 +163,11 @@ export function decoratorId(d: DecoratorApplication): string {
   const parts: string[] = [];
   for (let n: any = d.definition.namespace; n && n.name; n = n.namespace) parts.unshift(n.name);
   return `${parts.join(".")}.${d.definition.name}`;
+}
+
+/** Whether OpenAPI's @oneOf is applied to this exact union or property. */
+export function hasOneOf(t: Type & { decorators?: DecoratorApplication[] }): boolean {
+  return (t.decorators ?? []).some((d) => d.definition && decoratorId(d) === "TypeSpec.OpenAPI.@oneOf");
 }
 
 export function unsupportedDecorators(t: Type & { decorators?: DecoratorApplication[] }): string[] {

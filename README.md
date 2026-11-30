@@ -25,6 +25,13 @@ The emitters can be used together, as in [examples/widget-service](examples/widg
 * `tspconfig.yaml`: emits the Go package to `api/` and the schemas to `schemas/`.
 * `main.go`: implements the generated `StrictServerInterface`.
 
+Two more examples use real-world contracts imported from OpenAPI by
+[typespec-axum-emitter](https://github.com/seddonm1/typespec-axum-emitter):
+[examples/petstore](examples/petstore) (all 19 operations of the Swagger Petstore, with forms,
+uploads and authentication) and [examples/pokeapi](examples/pokeapi) (the 102 operations of
+PokéAPI). `npm run test:real-world` also generates and checks its GitHub REST (1,281 operations)
+and OpenAI contracts, downloaded at a pinned commit.
+
 ## Documentation
 
 * [Feature matrix](docs/feature-matrix.md) (machine-readable: [feature-matrix.json](docs/feature-matrix.json)): every feature with its status per emitter and the tests that prove it.

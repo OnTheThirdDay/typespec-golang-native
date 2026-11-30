@@ -1,0 +1,6 @@
+emit:
+  - "@onthethirdday/typespec-go"
+options:
+  "@onthethirdday/typespec-go":
+    module: example.com/petstore/api
+    emitter-output-dir: "{project-root}/api"

@@ -558,6 +558,7 @@ function emitUnion(g: GoModelGenerator, d: Decl, out: Code): void {
   const variants = d.variants!;
   out.raw(typeDoc(d, `is generated from ${origin(d)}. It holds exactly one variant.`));
   out.raw(docComment(`\nJSON decoding tries the variants in declaration order (${variants.map((v) => v.name).join(", ")}). It selects\nthe first variant that decodes, validates and accounts for every property of an object; failing\nthat, the first that decodes and validates; failing that, the first that decodes (Validate then\nreports its constraint violations). If none decodes, the error reports the variants whose\nconstant properties the value matches (tsgo.VariantError, tsgo.UnionError).`));
+  if (d.oneOf) out.raw(docComment("\n@oneOf: a value must be valid for exactly one variant; a value that several variants accept is\nrejected when decoding (tsgo.DecodeOneOfUnion)."));
   emitUnionCommon(g, d, out, []);
 
   for (const response of d.nullUnset ? [false, true] : [false]) {
@@ -576,7 +577,7 @@ function emitUnion(g: GoModelGenerator, d: Decl, out: Code): void {
 
   out.raw(docComment("UnmarshalJSON implements json.Unmarshaler (first matching variant in declaration order)."));
   out.open(`func (x *${N}) UnmarshalJSON(data []byte) error {`);
-  out.open("return tsgo.DecodeUnion(data, []tsgo.UnionVariant{");
+  out.open(`return tsgo.${d.oneOf ? "DecodeOneOfUnion" : "DecodeUnion"}(data, []tsgo.UnionVariant{`);
   for (const v of variants) {
     const kinds = v.type.kinds ? `[]tsgo.JSONKind{${v.type.kinds.join(", ")}}` : "nil";
     // Declared constants identify the intended variant in error reports (never in selection).

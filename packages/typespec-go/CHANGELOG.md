@@ -8,6 +8,36 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
+## [Unreleased]
+
+Support for TypeSpec descriptions imported from OpenAPI, checked against the Petstore,
+PokéAPI, GitHub REST and OpenAI contracts of typespec-axum-emitter (`examples/petstore`,
+`examples/pokeapi`, `npm run test:real-world`).
+
+- OpenAPI's `@oneOf`, on a union or on a property with an inline union: a value must be valid for
+  exactly one variant; input that several variants accept is rejected when decoding
+  (`tsgo.DecodeOneOfUnion`). Generated code changes only for such unions.
+- `@body body: void` declares that there is no body, in requests, responses and response models.
+- Unix timestamps and numeric durations encoded as `integer` or `safeint` (as int64).
+- Object-valued fields of `application/x-www-form-urlencoded` bodies (models, unions, records,
+  arrays of models) are JSON text, OpenAPI's default (`tsgo.JSONText`).
+- Nullable parameters (`@query after?: string | null`) are bound as their non-null type, since
+  parameters cannot carry null; they used to be rejected.
+- Union-typed parameters of scalars and arrays of scalars (`string | string[]`, `integer |
+  string`) are sum types bound by the union policy (`tsgo.BindUnionParam`).
+- Routes that overlap without one being more specific, which `ServeMux` rejects, share one
+  pattern and are dispatched literal segment first; they used to be rejected.
+- A clearer diagnostic for `text/event-stream` bodies that are models instead of `SSEStream`.
+
+### Fixed
+
+- A type the emitter cannot represent inside an HTTP operation crashed the compilation instead of
+  being reported as a diagnostic.
+- Nested collections (`T[][]`, records of records, arrays of records) reused the loop variables of
+  the enclosing collection: validation of `T[][]` did not compile (and reported the outer index
+  twice), and defaults of nested records were written back to the wrong collection. Generated
+  code changes for such properties.
+
 ## [0.1.2] - 2026-11-30
 
 - Option `default-getters`: optional properties with a declared default get `Get<Field>() T`,

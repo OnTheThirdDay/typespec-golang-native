@@ -53,17 +53,18 @@ import {
   isStdNamespace,
   isTemplateDeclaration,
   isTemplateInstance,
+  isVoidType,
   navigateTypesInNamespace,
   resolveEncodedName,
   Numeric,
 } from "@typespec/compiler";
-import { type MetadataInfo, getVisibilitySuffix, isMetadata, Visibility } from "@typespec/http";
+import { type MetadataInfo, getVisibilitySuffix, isBody, isMetadata, Visibility } from "@typespec/http";
 import { Code, conversionRef, declRef, docComment, goRawString, goString, textRef } from "./gowriter.js";
 import { createDiagnostic } from "./lib.js";
 import { exportedName } from "./naming/index.js";
 import { defaultJSON, enumWireValue } from "./values.js";
 import { translateEcmaRegex } from "./regex.js";
-import { unsupportedDecorators } from "./decorators-allowlist.js";
+import { hasOneOf, unsupportedDecorators } from "./decorators-allowlist.js";
 
 // ------------------------------------------------------------------------------------------ types
 
@@ -188,6 +189,11 @@ export interface Decl {
   hasValidation?: boolean;
   /** Has a response encoding (MarshalResponseJSON) under `response-unset-nullable: null`. */
   nullUnset?: boolean;
+  /**
+   * Undiscriminated union with OpenAPI's @oneOf (on the union, or on a property whose type is
+   * the inline union): a value must be valid for exactly one variant.
+   */
+  oneOf?: boolean;
   /** Model generated for a JSON merge patch document. */
   mergePatch?: boolean;
   /**
@@ -681,6 +687,8 @@ export class GoModelGenerator {
     const fields: Field[] = [];
     const used = new Set(["Validate", "ValidateWith", "ApplyDefaults", "MarshalJSON", "UnmarshalJSON", "AdditionalProperties", "FromXMLNode", "ToXMLNode"]);
     for (const prop of props.values()) {
+      // `@body body: void` in an HTTP response or request model declares that there is no body.
+      if (isVoidType(prop.type) && isBody(this.program, prop)) continue;
       if (vis === undefined ? isMetadata(this.program, prop) : !this.metadata.isPayloadProperty(prop, vis)) {
         // Excluded by visibility (not HTTP metadata): known, so it may be accepted and ignored.
         if (vis !== undefined && this.ignoreInvisible && !isMetadata(this.program, prop)) (d.ignored ??= []).push(prop);
@@ -1050,6 +1058,8 @@ export class GoModelGenerator {
     const d = this.newDecl("union", self, ctx.vis, name, self.name ? this.qualifiersOf(self) : []);
     d.key = this.typeKey(self, ctx.vis === undefined ? "" : getVisibilitySuffix(ctx.vis, Visibility.All));
     d.doc = getDoc(this.program, self);
+    // As in @typespec/openapi3: on a property, @oneOf applies to its inline union only.
+    d.oneOf = hasOneOf(self) || (ctx.site.kind === "ModelProperty" && ctx.site.type === self && hasOneOf(ctx.site));
     const used = new Set<string>();
     d.variants = flat.map((v, i) => {
       let vn = typeof v.name === "string" ? exportedName(v.name) : this.argName(v.type);
@@ -1264,7 +1274,8 @@ export class GoModelGenerator {
         if (e === "rfc3339") return simple("time.Time", "tsgo.JSONString(tsgo.DateTimeRFC3339)", "tsgo.DateTimeRFC3339", str, "other");
         if (e === "rfc7231") return simple("time.Time", "tsgo.JSONString(tsgo.DateTimeRFC7231)", "tsgo.DateTimeRFC7231", str, "other");
         if (e === "unixTimestamp") {
-          const w = enc!.wire === "int32" ? "int32" : enc!.wire === "int64" ? "int64" : badEncoding();
+          // `integer` and `safeint` seconds use the int64 codec: larger values are rejected, never wrapped.
+          const w = enc!.wire === "int32" ? "int32" : ["int64", "integer", "safeint"].includes(enc!.wire) ? "int64" : badEncoding();
           return simple("time.Time", `tsgo.UnixTimestampCodec[${w}]()`, `tsgo.UnixTimestampText[${w}]()`, num, "other");
         }
         return badEncoding();
@@ -1279,7 +1290,7 @@ export class GoModelGenerator {
         const e = enc?.encoding ?? "ISO8601";
         if (e === "ISO8601") return simple("tsgo.Duration", "tsgo.JSONString(tsgo.DurationISO8601Text)", "tsgo.DurationISO8601Text", str, "other");
         if (e === "seconds" || e === "milliseconds") {
-          const w = enc!.wire;
+          const w = ["integer", "safeint"].includes(enc!.wire) ? "int64" : enc!.wire;
           if (!["int32", "int64", "float", "float32", "float64"].includes(w)) badEncoding();
           const ctor = e === "seconds" ? "tsgo.DurationSecondsCodec" : "tsgo.DurationMillisecondsCodec";
           const codec = `${ctor}(${goString(w === "float" ? "float64" : w)})`;
@@ -1447,6 +1458,21 @@ function rangeExpr(v: string): string {
   return /^\(\*[\w.]+\)$/.test(v) ? v.slice(1, -1) : v;
 }
 
+/**
+ * Suffix of the loop variables of a nested collection: above every loop variable (i, k, e and
+ * their numbered forms) the enclosing expressions use, so that an inner loop never shadows a
+ * variable it refers to (`for i2, e2 := range e`). Top-level loops keep i, k and e.
+ */
+function loopSuffix(...exprs: string[]): string {
+  let max = 0;
+  for (const x of exprs) {
+    // Property names in string literals (`v.At("e")`) are no variables.
+    const code = x.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    for (const m of code.matchAll(/(?<![\w.])[ike](\d*)(?!\w)/g)) max = Math.max(max, m[1] ? Number(m[1]) : 1);
+  }
+  return max ? String(max + 1) : "";
+}
+
 export function arrayType(elem: GoType): GoType {
   return {
     expr: `[]${elem.expr}`,
@@ -1460,15 +1486,17 @@ export function arrayType(elem: GoType): GoType {
     elem,
     validate: (val, v, out) => {
       if (!elem.hasValidation()) return;
-      out.open(`for i, e := range ${rangeExpr(val)} {`);
-      elem.validate("e", `${v}.At(i)`, out);
+      const n = loopSuffix(val, v);
+      out.open(`for i${n}, e${n} := range ${rangeExpr(val)} {`);
+      elem.validate(`e${n}`, `${v}.At(i${n})`, out);
       out.close();
     },
     hasValidation: () => elem.hasValidation(),
     defaults: (lval, out) => {
       if (!elem.hasDefaults()) return;
-      out.open(`for i := range ${rangeExpr(lval)} {`);
-      elem.defaults(`${lval}[i]`, out);
+      const n = loopSuffix(lval);
+      out.open(`for i${n} := range ${rangeExpr(lval)} {`);
+      elem.defaults(`${lval}[i${n}]`, out);
       out.close();
     },
     hasDefaults: () => elem.hasDefaults(),
@@ -1489,16 +1517,18 @@ export function mapType(elem: GoType, escaping = "tsgo.EscapeDefault"): GoType {
     elem,
     validate: (val, v, out) => {
       if (!elem.hasValidation()) return;
-      out.open(`for k, e := range ${rangeExpr(val)} {`);
-      elem.validate("e", `${v}.At(k)`, out);
+      const n = loopSuffix(val, v);
+      out.open(`for k${n}, e${n} := range ${rangeExpr(val)} {`);
+      elem.validate(`e${n}`, `${v}.At(k${n})`, out);
       out.close();
     },
     hasValidation: () => elem.hasValidation(),
     defaults: (lval, out) => {
       if (!elem.hasDefaults()) return;
-      out.open(`for k, e := range ${rangeExpr(lval)} {`);
-      elem.defaults("e", out);
-      out.line(`${lval}[k] = e`);
+      const n = loopSuffix(lval);
+      out.open(`for k${n}, e${n} := range ${rangeExpr(lval)} {`);
+      elem.defaults(`e${n}`, out);
+      out.line(`${lval}[k${n}] = e${n}`);
       out.close();
     },
     hasDefaults: () => elem.hasDefaults(),
@@ -1520,16 +1550,18 @@ export function orderedMapType(elem: GoType, escaping = "tsgo.EscapeDefault"): G
     elem,
     validate: (val, v, out) => {
       if (!elem.hasValidation()) return;
-      out.open(`for k, e := range ${val}.All() {`);
-      elem.validate("e", `${v}.At(k)`, out);
+      const n = loopSuffix(val, v);
+      out.open(`for k${n}, e${n} := range ${val}.All() {`);
+      elem.validate(`e${n}`, `${v}.At(k${n})`, out);
       out.close();
     },
     hasValidation: () => elem.hasValidation(),
     defaults: (lval, out) => {
       if (!elem.hasDefaults()) return;
-      out.open(`for k, e := range ${lval}.All() {`);
-      elem.defaults("e", out);
-      out.line(`${lval}.Set(k, e)`);
+      const n = loopSuffix(lval);
+      out.open(`for k${n}, e${n} := range ${lval}.All() {`);
+      elem.defaults(`e${n}`, out);
+      out.line(`${lval}.Set(k${n}, e${n})`);
       out.close();
     },
     hasDefaults: () => elem.hasDefaults(),

@@ -561,6 +561,48 @@ func QueryStyle(encoding string) uri.QueryStyle {
 	return uri.QueryStyleForm
 }
 
+// ParamVariant is one variant of a union-typed parameter (`string | string[]`, `integer |
+// string`): Bind decodes the parameter as that variant and reports whether it is present.
+type ParamVariant[U any] struct {
+	Name string
+	Bind func() (U, bool, error)
+}
+
+// BindUnionParam binds a union-typed parameter with the policy of undiscriminated union
+// decoding: variants are tried in declaration order and the selected one is the first that
+// decodes and satisfies its declared constraints, otherwise the first that decodes (Validate then
+// reports its violations). present is false when the parameter is absent. When no variant
+// decodes, the ProblemUnion error wraps every variant's failure.
+func BindUnionParam[U ValidatableWith](variants []ParamVariant[U]) (U, bool, error) {
+	var zero U
+	var fallback *U
+	var errs []error
+	var names []string
+	for _, pv := range variants {
+		v, present, err := pv.Bind()
+		if !present {
+			return zero, false, nil
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", pv.Name, err))
+			names = append(names, pv.Name)
+			continue
+		}
+		c := NewConstraintValidator()
+		v.ValidateWith(c)
+		if c.Err() == nil {
+			return v, true, nil
+		}
+		if fallback == nil {
+			fallback = &v
+		}
+	}
+	if fallback != nil {
+		return *fallback, true, nil
+	}
+	return zero, true, &DecodeProblem{Kind: ProblemUnion, Message: fmt.Sprintf("the value is none of %s", strings.Join(names, ", ")), Err: errors.Join(errs...)}
+}
+
 // DecodeQueryValue decodes a scalar query parameter; present is false when absent.
 func DecodeQueryValue[T any](q url.Values, name string, tc TextCodec[T]) (v T, present bool, err error) {
 	vals, ok := q[name]
