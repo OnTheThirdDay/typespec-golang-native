@@ -8,6 +8,48 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
+## [Unreleased]
+
+### Added
+
+- Readable validation diagnostics (see [Diagnostics](README.md#diagnostics)).
+  - Runtime APIs: `tsgo.Diagnose`, `tsgo.DiagnoseRequest`, `Report` (`Problems`, `Generated`,
+    `Add`, `Suppress`, `WriteProblem`), `Diagnostic.Format`, `tsgo.FormatPath`,
+    `tsgo.DiagnosticRequestErrorHandler`, and the diagnostic source contract
+    (`DiagnosticSource`, `JSONSource`, `WithDiagnosticSource`).
+  - Problems carry typed paths (`tsgo.Path`, where index `0` and key `"0"` differ), key/value
+    distinction, documented English messages, the original JSON text and byte offset of the
+    offending value (withheld unless `ExposeValues`), union variant context and object field
+    lists.
+  - They are ordered as the client wrote them, missing properties at the end of their object.
+  - Application problems can replace or suppress generated ones by typed path, for presentation
+    only.
+  - Statuses, default responses, decoding, validation, union selection and hooks are unchanged.
+- Emitter option `diagnostics`. It generates labels, object names, field lists and declared
+  values, and records the JSON body as the default diagnostic source. Generated code is
+  unchanged without it. It is a representation option of shared packages, recorded in contracts
+  only when enabled.
+- Decorators `@TypeSpecGo.label` (union variants, models, unions; property templates such as
+  `"{type} {version}"`) and `@TypeSpecGo.objectName` (models). Invalid and ambiguous labels are
+  compiler errors (`invalid-label`). The Structured Output emitter accepts both decorators.
+- Example `examples/diagnostics`: a server with a custom diagnostic source for normalized bodies
+  and application subtree replacement.
+
+### Changed
+
+- Runtime: new fields in public structs. Code that builds them with unkeyed composite literals
+  must name the fields:
+  - `DecodeProblem.Declared`;
+  - `ValidationError.Segments` and `Variants` (not serialized);
+  - `UnionVariant.Label` and `Types`;
+  - `VariantError.Label`;
+  - `Problem.Diagnostics` and `Incomplete` (omitted when empty).
+
+  New runtime files: `diagnostics.go`, `diagsource.go`, `readable.go`, `report.go`. Packages
+  sharing declarations must be regenerated with the same version (the runtime hash changes).
+- Runtime: JSON Pointer escaping no longer builds a replacer per path segment. This removes
+  allocations from validation of successful requests.
+
 ## [0.1.4] - 2026-11-30
 
 ### Fixed

@@ -60,6 +60,7 @@ small vendored runtime that depends only on the Go standard library (Go ≥ 1.24
 | `ordered-records` | `false` | `Record<T>` and additional properties as `tsgo.OrderedMap[T]` (insertion order kept through decoding, `Set`/`Delete`, iteration, defaults and encoding; duplicates rejected) instead of Go maps encoded with sorted keys. XML records of scalars and models retain child element order. Record-valued parameters and form additional properties are diagnosed with this option. |
 | `default-getters` | `false` | Optional properties with a declared default get `Get<Field>() T`: the stored value, or a fresh copy of the default when the property is absent (an explicit `null` is kept). See [Accessors](#accessors). |
 | `union-accessors` | `false` | Unions get `Get<Field>() (T, bool)` for each property that every variant has with the same Go type, nullability and presence; `false` only when no variant is set. Shared properties without an accessor are listed, with the reason, in the union's doc comment. See [Accessors](#accessors). |
+| `diagnostics` | `false` | Generate the metadata of readable diagnostics: union variant labels (`@TypeSpecGo.label`), object names (`@TypeSpecGo.objectName`) and declared field lists, declared types and values, and the JSON request body as the default diagnostic source. Generated code is unchanged without it. See [Diagnostics](#diagnostics). |
 | `response-unset-nullable` | `omit` | Unset (absent) optional nullable properties (`p?: T \| null`) in server responses: `omit`, `null` (all of them), or a list of fully qualified names written as `null`: a model (`Shop.Widget`, or a template such as `Shop.Page` for every instance) selects its own such properties, inherited ones included; a property (`Shop.Widget.note`, `Shop.Base.note` for every model inheriting it) selects that property. Selection never extends to nested models, so a model reused by requests or nested in a selected model keeps omitting unset properties unless it is named. Responses (bodies, JSON Lines and SSE items) apply it at every depth; `MarshalJSON`, request decoding, merge patch and the Go values are unchanged. Every listed name must select an optional nullable property that a server response writes (directly or nested, in the response visibility); models reachable only from requests, SSE envelope fields outside the serialized data, and properties that the response visibility excludes are rejected. A model-only package with `export-contract: true` can select model properties for its exported response codec. |
 
 ## Data representation
@@ -150,8 +151,8 @@ options:
   rejects a mapping whose declaration differs: changed sources or versions, augment decorators,
   models derived from a shared `@discriminator` base (which would change `PetUnion`), or different
   `unknown-properties`, `optional-properties`, `integer-type`, `invisible-properties`,
-  `default-getters` or `union-accessors` (the accessor options are recorded only when enabled, so
-  contracts written without them are unchanged).
+  `default-getters`, `union-accessors` or `diagnostics` (these three options are recorded only
+  when enabled, so contracts written without them are unchanged).
   Mapped names that the shared package does not declare are rejected.
 * **Anonymous types** are identified by where they are written (the containing declaration, the
   path to the type expression, template arguments, visibility projection), so structurally
@@ -348,6 +349,273 @@ Documentation from TypeSpec is arbitrary text. gofmt reformats doc comments of t
 declarations (go/doc/comment), so the emitter writes them in that canonical form, iterated to a
 fixed point because go/doc/comment is not idempotent; it is a port of Go's parser and printer,
 checked against Go's own implementation.
+
+## Diagnostics
+
+Readable, client-facing validation messages, built from the structured errors above:
+
+```text
+items[0].quantity (book): must be at most 100, got 500
+items[0].colour (book): is not a field of book (fields: kind, quantity, format), got "colour"
+items[1].kind: must be "book" or "gift", got "toy"
+priority: must be an integer or null, got "high"
+```
+
+```go
+h := api.NewHandler(impl, api.ServerOptions{CollectErrors: true,
+	RequestErrorHandler: tsgo.DiagnosticRequestErrorHandler(tsgo.DiagnosticOptions{ExposeValues: true})})
+```
+
+`tsgo.DiagnoseRequest(r, err, opts)` (in a `RequestErrorHandler`) or `tsgo.Diagnose(err, opts)`
+(any error of generated code) builds a `*tsgo.Report`. `Problems()` returns its
+`tsgo.Diagnostic`s in source order. `d.Format(opts)` renders one line, and `Report.WriteProblem(w)`
+writes the default problem document with the same status, plus `diagnostics` (each diagnostic
+with its `text` line) and `incomplete`. `DiagnosticRequestErrorHandler(opts)` does both.
+Reports are presentation only. They read the error with the bounded traversal of `Details` and never
+change decoding, validation, union selection, hooks or the HTTP status. The default handlers
+and their responses are unchanged.
+
+The runtime APIs work on every generated package. The emitter option **`diagnostics: true`**
+adds the compile-time metadata that makes messages complete. It provides union variant labels,
+object names and declared field lists, and declared types and values. It also records the JSON body that
+the decoder received as the default diagnostic source. Without the option, generated code is
+unchanged. Messages then fall back to what the errors carry, and values are `unavailable` unless
+the application supplies a source.
+
+### Diagnostic fields
+
+| Field | Meaning |
+|---|---|
+| `Kind`, `Constraint` | As in `ErrorDetail`. |
+| `Location`, `Parameter` | `body`, `path`, `query`, `header` or `cookie` (empty outside a request), and the parameter. |
+| `Path`, `Pointer` | Typed position relative to the body or the parameter value, and the same position as a JSON Pointer. `Untyped`: the segment types are unknown (a `DecodeError` built with a raw `Path`). `Path` is then nil and `Pointer` holds the position. |
+| `Key` | The problem is the property name or record key that the last segment names, not its value (undeclared, `never` and duplicate properties). |
+| `Message` | The readable fragment (below). It reads after the path and never contains the value. |
+| `Value` | The offending value (for key problems, the key) from the diagnostic source: `State`, `Text`, `Truncated`, `Offset`, `Positioned`. |
+| `Variants` | The identified union variants containing the problem, outermost first, each with its typed `Path`, Go `Variant` name and `Label`. |
+| `Candidates` | Labels (or names) of the variants that were tried when none was identified. No variant is asserted. |
+| `Object`, `Fields` | For key problems: the object's name and its declared wire fields in declaration order. |
+| `Application` | Added with `Report.Add`. |
+| `Detail` | The `ErrorDetail` that `Details` reports for the problem, unchanged (not serialized). |
+
+### Paths
+
+`Path` is a `tsgo.Path` (`[]any`): an `int` is an array or tuple index, a `string` a property
+name or record key (the wire name). The object key `"0"` and the index `0` stay different
+segments from the point where they are created. They are never inferred from JSON Pointer tokens.
+Body paths start at the body (no `/body` prefix) for decoding and validation alike. Parameter paths
+start at the parameter value.
+
+`tsgo.FormatPath(root, path)`, and `Diagnostic.FormatPath`/`Format` with `opts.Root` (default
+`body`):
+
+| Path | Text |
+|---|---|
+| empty | `body` |
+| `"items", 0, "filter", "roles", 1` | `items[0].filter.roles[1]` |
+| `"labels", "a b"` / `"labels", "0"` | `labels["a b"]` / `labels["0"]` |
+| `0` / `"a b"` / `"body"` | `body[0]` / `body["a b"]` / `body["body"]` |
+| query parameter `limit` / header `x-tag` | `query.limit` / `header["x-tag"]` |
+
+An identifier key is written with a dot. It is non-empty, starts with a Unicode letter or `_`,
+and continues with letters, decimal digits or `_` (`größe`, `_id9`). Other keys are JSON strings
+in brackets, escaped as JSON without HTML escaping. These include `""`, `"0"`, `"9x"`, and keys
+with spaces, dots, brackets, quotes, slashes or control characters. A first key spelled like the
+root is bracketed too, so that every path has its own text.
+
+### Messages
+
+The default English messages are a documented contract (golden tests in `runtime/report_test.go`
+and the generated-server tests). Changes are recorded in the changelog. They are derived from
+structured metadata only, never from parsing the technical messages.
+
+| Problem | Message |
+|---|---|
+| Missing required property | `is required` |
+| Missing discriminator or identifying constant | `is required and must be "a" or "b"` |
+| Undeclared or `never` property | `is not a field of <object>`, with ` (fields: a, b)` when declared fields are known |
+| Duplicate property | `is a duplicate field` |
+| Literal, enum, discriminator, constant matching no variant | `must be "a"` / `must be "a" or "b"` / `must be one of "a", "b", "c"` |
+| Wrong JSON type | `must be a string`, `must be an integer or null`, `must be a string, an integer or null` (the declared types; literal-typed properties list their values) |
+| No union variant accepts the value | `must be a string or an array` (the variants' JSON types), else `does not match any union variant` |
+| Integer out of range | `must be at most N` / `must be at least N` (the effective schema bound when it is more restrictive than the Go type's, exclusive bounds as `less than` / `greater than`) |
+| Not exactly representable | `is too large or too precise to be represented exactly` |
+| `@maxValue` / `@minValue` / exclusive | `must be at most N` / `must be at least N` / `must be less than N` / `must be greater than N` |
+| `@maxLength` / `@minLength` | `must be at most N characters long` / `must be at least 1 character long` |
+| `@maxItems` / `@minItems` | `must have at most N items` / `must have at least 1 item` |
+| `@pattern` | `must match the pattern "<regex as a JSON string>"` |
+| Tuple length | `must have exactly N items` |
+| Number encoded as a string (`@encode(string)`) | `must be a string containing an integer` (in the body); `must be an integer` (parameters, which are text) |
+| Other formats | `must be a valid <format>` (`date-time`, `duration`, `base64`, …) |
+| Invalid Unicode / JSON syntax | `must be valid Unicode text` / `is not valid JSON` |
+| Application check (`Validator.Add`, `Report.Add`) | The application's message |
+| Traversal budget exhausted | `could not be examined (too many problems)` |
+| Anything else | The problem's own message (documented fallback) |
+
+Numbers are written exactly and canonically (`1`, `0.5`, `100`, `1e300`), never through
+`float64`. Exponents are used only below `1e-6` or from `1e21`, and text is cut at 100
+characters with `…`. Strings are JSON strings, booleans and null JSON literals. Value lists keep
+the declared order and drop duplicates of the same JSON type and text.
+
+### Values and diagnostic sources
+
+`Value.Text` is the original JSON text from a diagnostic source, never a re-encoding of the
+decoded Go value. `1`, `1.0`, `1e0`, `"1"` and `null` stay distinct, and string escapes and
+whitespace inside values are kept. `State` is one of the following:
+
+| State | Meaning |
+|---|---|
+| `present` | `Text` holds the value (for key problems, the key as a JSON string). |
+| `null` | An explicit JSON `null`; `Text` is `null`. |
+| `missing` | Absent from the source, including properties that normalization inserted. |
+| `unavailable` | No source, non-JSON input, a position after a syntax error, an ambiguous duplicate key, or a source that does not know. |
+| `redacted` | Known but withheld by the exposure policy. |
+
+`Text` is at most `opts.MaxValueBytes` (default 256) bytes. Longer text is cut on a UTF-8
+boundary, ends with `…` and sets `Truncated`; it is then no longer JSON. `Offset` (with
+`Positioned`) is a byte offset into the source. It points at the first byte of a value, at the
+opening quote of a key, and for `missing` at the closing brace of the object that lacks the
+property. Parameter values are the raw text as a JSON string, without a position.
+
+**Exposure.** Values are `redacted` unless `opts.ExposeValues` is set. `opts.Redact(d)` withholds
+individual values. The default problem handlers never include them, and
+`DiagnosticRequestErrorHandler` only with `ExposeValues`.
+
+**Sources.** A `tsgo.DiagnosticSource` answers `Lookup(SourceRequest{Path, Key, MaxBytes})`
+with a `SourceValue`. Its selection order is the following:
+
+1. `opts.Source`.
+2. The request's `tsgo.WithDiagnosticSource(ctx, source)`.
+3. The JSON body that the generated decoder received (option `diagnostics`).
+4. None.
+
+Each step is used only when the earlier ones are absent, and the report never falls back from a
+supplied source to the decoder's bytes. `tsgo.JSONSource(data)` resolves typed paths in a JSON
+document. It needs one bounded scan per report, does not decode, and is safe for concurrent use.
+It reports duplicated keys and positions after a syntax error as `unavailable`.
+
+An application that normalizes bodies before decoding supplies the original. Examples include
+stripping a byte order mark, coercing `"2"` to `2`, inserting defaults, collapsing duplicate keys
+or re-encoding. When paths are unchanged, `WithDiagnosticSource(ctx, tsgo.JSONSource(original))`
+is enough. When normalization moves, merges or removes values, the application maps paths itself
+(see [examples/diagnostics](../../examples/diagnostics)). Sources are trusted application code.
+`Lookup` runs on the request's goroutine, at most once per problem. It must do bounded work, must
+not retain the request, and must answer `missing` or `unavailable` instead of presenting
+normalized values as the client's. The generated decoder accepts no normalization itself: BOMs,
+`NaN`, numeric strings and duplicate keys are still rejected.
+
+### Order and duplicates
+
+`Problems()` orders body problems by source offset. Keys come before their values, containers
+before their contents, and array elements and properties in source order. A missing property
+comes after everything present in its object, nested problems included, and several missing
+properties follow declaration order. Equal positions keep the order found (decoding, then
+validation). Problems without a position (custom sources that do not know, malformed JSON) keep
+the order found, after positioned ones. Problems are grouped by location (the body and each
+parameter), and the groups follow the order in which each location's first problem was found
+(generated servers decode parameters before the body). Identical problems are presented once. They must match in location, typed path,
+key/value, variant context, kind, constraint, message and origin. `Generated()` returns every
+generated problem, and `Err()` the original error.
+
+### Union labels and object names
+
+With `diagnostics`, every problem inside an identified union variant carries its context, also
+in nested models, arrays, records and unions (outermost first, `Variants`). `Format` shows the
+innermost label. The label of a variant is chosen in this order:
+
+1. `@TypeSpecGo.label` on the union variant.
+2. `@TypeSpecGo.label` on the variant's model.
+3. `@TypeSpecGo.label` on the union.
+4. The discriminator value (`book`), or the base model or default variant name of a
+   discriminated union.
+5. The union variant's name, or the Go variant name.
+
+```tsp
+import "@onthethirdday/typespec-go";
+using TypeSpecGo;
+
+@label("{type} v{version}")              // "book v1", "book v2"
+union Item { v1: BookV1, v2: BookV2, @label("gift") gift: Gift }
+
+@objectName("stop command")
+model StopCmd { action: "stop"; reason: string; }
+```
+
+In a label template, `{name}` is the value of the variant model's constant property `name`.
+The placeholder uses the TypeSpec property name and must name a required property of a single
+literal type. Strings are inserted without quotes and other values as JSON. `{{` and `}}` are
+literal braces. The following templates are compiler errors (`invalid-label`):
+
+* an unmatched brace;
+* a placeholder that is not a property name;
+* a property that is missing or not constant;
+* a variant that is not a model;
+* an empty label;
+* two variants of a union with the same declared label.
+
+Labels identify; they never select. Union selection, its precedence and the identification of
+variants by constants are unchanged. An unidentified value is reported without a variant and
+with its `Candidates`.
+
+An undeclared property's object is named by the identified variant's label when the object is
+the variant. The request body is `the request`. Other objects use `@TypeSpecGo.objectName`, the model
+name, or `the object` for anonymous models. `Fields` are the declared wire names of the decoded
+representation (encoded names, request visibility), in declaration order.
+
+### Application problems and suppression
+
+`Report.Add(d, replace...)` adds a problem with the same fields as a generated one. Set `Path`,
+`Message`, optionally `Key`, `Location`/`Parameter` and `Variants`. Leave `Value` empty to have
+it looked up in the report's source. `Report.Suppress(scopes...)` hides problems, and the
+scopes passed to `Add` hide what the added problem replaces:
+
+```go
+rep := tsgo.DiagnoseRequest(r, err, opts)
+rep.Add(tsgo.Diagnostic{Path: tsgo.Path{"items", 0, "version"}, Message: "unsupported version"},
+	tsgo.Scope{Path: tsgo.Path{"items", 0}, Subtree: true}) // replaces everything at or below items[0]
+rep.WriteProblem(w)
+```
+
+A `Scope` selects by location, parameter and typed path. It matches exactly, or with `Subtree`
+also below the path. Segments compare by type and value: `items[1]` does not contain
+`items[10]`, and the key `"0"` is not the index `0`. Untyped problems are never selected. Scopes
+apply to generated problems unless `Application` is set. Overlapping scopes hide the union of
+what they select, and the order of `Add` and `Suppress` calls does not matter. Suppression is
+presentation only. The error, its status, union selection and `Generated()` are unchanged, and
+an application can always add reasons, including when nothing decoded. Validation hooks
+(`ValidateExtension`) remain the way to add checks of decoded values. Their problems appear in
+reports with their messages, and reports never run them again.
+
+### Limits and security
+
+Reports use the error-tree budgets of `Details` and take at most `opts.MaxProblems` problems
+(default `MaxCollectedErrors`), setting `Report.Incomplete` when either limit is reached. Fail-fast
+servers report their first failure, and a report never claims to list every problem. `JSONSource`
+scans at most a few times the document's size and bounds path depth (1000). A report retains
+the body only as long as the error that references it. Text formatting runs only when
+`Problems`, `Format` or `WriteProblem` is called. On the success path, the only diagnostic work is
+recording typed path segments where paths are built, plus keeping a reference to the body
+(option `diagnostics`).
+
+### Compatibility and migration
+
+* Without `diagnostics`, generated code is byte-for-byte unchanged (verified for every
+  generated-package fixture). `ErrorDetail`, messages, pointers, statuses and default responses
+  are unchanged with or without it.
+* The option is a representation option of shared packages. It is recorded in contracts only
+  when enabled, so existing contracts are unchanged. Producer and consumer must agree
+  (`option 'diagnostics' is 'false' here but 'true'`), and labels and object names are part of
+  the fingerprints. Regenerate the shared package, then its consumers.
+* New fields in public runtime structs: `DecodeProblem.Declared`, `ValidationError.Segments` and
+  `Variants` (not serialized), `UnionVariant.Label` and `Types`, `VariantError.Label`,
+  `Problem.Diagnostics` and `Incomplete`. Code that builds these structs with unkeyed composite
+  literals must name the fields. New runtime files (`diagnostics.go`, `diagsource.go`,
+  `readable.go`, `report.go`) are part of the vendored runtime.
+* The `TypeSpecGo` decorators are ignored by other emitters (the Structured Output emitter
+  allows them).
+
+See [examples/diagnostics](../../examples/diagnostics) for a server with a custom source and
+application subtree replacement.
 
 ## Decoding, defaults and validation
 

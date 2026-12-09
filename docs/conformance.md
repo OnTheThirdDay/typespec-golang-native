@@ -12,16 +12,17 @@ and no Python are needed; Go modules are fetched by the Go toolchain for the run
 | Streaming semantics | Per-event flush over TCP, cancellation, lazy JSON Lines, 400 for an invalid item even after the handler stopped reading, per-item response validation, union-typed SSE events | `packages/typespec-go/test/go/streaming`, `test/go/sse-nested` |
 | Cross-emitter | Checks concrete JSON against schema validation and generated Go decoding, validation and re-encoding, including recursive projections, exact integers, empty records, nulls and floating-point domain differences | `tests/cross-emitter` (`npm run test:cross`) |
 | Generated Go behaviour | Serialization, presence/null, unions, polymorphism, defaults, validation paths, numeric precision, inherited constraints, malformed input, server binding, auth, middleware, limits, cancellation, concurrency, streaming semantics; gofmt and go vet clean | `packages/typespec-go/test/go/*` |
+| Diagnostics | Readable diagnostics through generated servers: the acceptance example, typed paths, exact source values and positions, source order, union labels and templates, custom sources for normalized bodies, application problems and suppression, exposure, unchanged statuses and default responses; option-off output, label compiler errors, shared packages | `packages/typespec-go/test/go/diagnostics`, `test/diagnostics.test.ts`, `test/external.test.ts`, `runtime/report_test.go`, `examples/diagnostics` |
 | Fail-closed diagnostics | Unsupported constructs are diagnosed at the declaration, no files are written, stale outputs are removed; generation is deterministic | `packages/typespec-go/test/diagnostics.test.ts` |
 | Runtime | Codecs, scalars, parameter styles (incl. ogen's upstream `uri` tests), URI templates, XML, SSE, JSONL; fuzz targets | `packages/typespec-go/runtime/*_test.go` |
-| Example | `examples/widget-service` compiles through its `tspconfig.yaml`, builds and passes its tests | `packages/typespec-go/test/examples.test.ts` |
+| Examples | `examples/widget-service`, `petstore`, `pokeapi` and `diagnostics` compile through their `tspconfig.yaml`, build and pass their tests | `packages/typespec-go/test/examples.test.ts` |
 | Pydantic differential | 54 TypeSpec/Pydantic pairs check schema structure and key order against Pydantic 2.14.4 and openai-python 3.59.0 in both modes. JSON numbers are compared by value. A further 33 fixtures check rejection | `packages/typespec-structured-output/test/fixtures.test.ts` |
 | JSON Schema oracle | Leaf keywords agree with `@typespec/json-schema` 1.18.0 | `packages/typespec-structured-output/test/oracle.test.ts` |
 | OpenAI profile | Validator rules, strict-transform port details, output formats | `packages/typespec-structured-output/test/emitter.test.ts` |
 | Feature matrix | Every supported/restricted feature references existing tests; specs referenced from the matrix pass | `tools/feature-matrix/check.mjs` |
 
 Fuzz targets (run with `go test -fuzz=<name>`): `FuzzDurationRoundTrip`, `FuzzIntegerCodec`,
-`FuzzObjectReader`, `FuzzOrderedMapCopies`, `FuzzDecimalEquivalence`, `FuzzXMLParse`, `FuzzSSEParse`, `FuzzJSONLFraming`, `FuzzCookieEscapeUnescape` (runtime and URI codecs) and `FuzzHolderDecode` (generated
+`FuzzObjectReader`, `FuzzOrderedMapCopies`, `FuzzDecimalEquivalence`, `FuzzXMLParse`, `FuzzSSEParse`, `FuzzJSONLFraming`, `FuzzCookieEscapeUnescape`, `FuzzJSONSource` (diagnostic source against `encoding/json`), `FuzzFormatPath` (formatted paths read back as the same typed segments) (runtime and URI codecs) and `FuzzHolderDecode` (generated
 package of `test/go/combinations`, canonical round-trip of decoded values).
 
 Packaging check: `npm run test:packed` (`tools/packed-install.mjs`) packs each package, installs

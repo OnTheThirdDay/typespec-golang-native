@@ -1523,6 +1523,96 @@
       }
     },
     {
+      "id": "diagnostics.readable",
+      "area": "Validation",
+      "feature": "Readable diagnostics: typed paths, path formatting, documented English messages, per-problem rendering",
+      "go": {
+        "status": "supported",
+        "notes": "tsgo.Diagnose/DiagnoseRequest build a Report of tsgo.Diagnostic (typed Path, key/value, constraint, readable Message, variant context, candidates, object and fields); FormatPath and Diagnostic.Format; DiagnosticRequestErrorHandler and Report.WriteProblem add them to the default problem document with the same status. Option diagnostics adds compile-time metadata; output is unchanged without it.",
+        "tests": [
+          "packages/typespec-go/test/go/diagnostics/diagnostics_test.go#TestAcceptance",
+          "packages/typespec-go/runtime/report_test.go#TestFormatPath",
+          "packages/typespec-go/runtime/report_test.go#TestReadableDecodeMessages",
+          "packages/typespec-go/runtime/report_test.go#TestReadableValidationMessages",
+          "packages/typespec-go/runtime/report_test.go#TestValueFormatting",
+          "packages/typespec-go/runtime/diagfuzz_test.go#FuzzFormatPath",
+          "packages/typespec-go/test/go/diagnostics/paths_test.go#TestPathsAndValues",
+          "packages/typespec-go/test/go/diagnostics/paths_test.go#TestParameters",
+          "packages/typespec-go/test/go/diagnostics/app_test.go#TestResponses",
+          "packages/typespec-go/test/diagnostics.test.ts#generates no diagnostic metadata when off"
+        ]
+      },
+      "so": {
+        "status": "not-applicable",
+        "notes": "Schemas only."
+      }
+    },
+    {
+      "id": "diagnostics.sources",
+      "area": "Validation",
+      "feature": "Original offending values, source positions and source order; custom diagnostic sources for normalized requests",
+      "go": {
+        "status": "restricted",
+        "notes": "JSON request bodies: exact source text (present, null, missing, unavailable, redacted, truncated), byte offsets of values and keys, source order with missing properties at the end of their object. WithDiagnosticSource/JSONSource for applications that normalize bodies, never falling back to the decoder's bytes. Values are withheld unless exposed. Parameters carry raw text without positions; other input formats have unavailable values.",
+        "tests": [
+          "packages/typespec-go/runtime/report_test.go#TestJSONSourceValuesAndPositions",
+          "packages/typespec-go/runtime/report_test.go#TestSourceOrdering",
+          "packages/typespec-go/runtime/diagfuzz_test.go#FuzzJSONSource",
+          "packages/typespec-go/test/go/diagnostics/paths_test.go#TestSourceSpelling",
+          "packages/typespec-go/test/go/diagnostics/sources_test.go#TestReencodedSource",
+          "packages/typespec-go/test/go/diagnostics/sources_test.go#TestDuplicateKeyMapping",
+          "packages/typespec-go/test/go/diagnostics/sources_test.go#TestNonStandardInputMapping",
+          "packages/typespec-go/test/go/diagnostics/sources_test.go#TestConcurrentSources",
+          "packages/typespec-go/test/go/diagnostics/sources_test.go#TestValueLimitsAndRedaction",
+          "examples/diagnostics/main_test.go#TestLegacyBodies"
+        ]
+      },
+      "so": {
+        "status": "not-applicable",
+        "notes": "Schemas only."
+      }
+    },
+    {
+      "id": "diagnostics.unions",
+      "area": "Validation",
+      "feature": "Union variant labels (discriminator values, @TypeSpecGo.label templates), nested variant context, object names and field lists",
+      "go": {
+        "status": "restricted",
+        "notes": "Labels of identified variants only (no partial inference); invalid and ambiguous templates are compiler errors; @TypeSpecGo.objectName; consistent across shared packages (fingerprinted, option recorded in contracts).",
+        "tests": [
+          "packages/typespec-go/test/go/diagnostics/paths_test.go#TestUnionDiagnostics",
+          "packages/typespec-go/test/go/diagnostics/paths_test.go#TestUnionSelectionUnchanged",
+          "packages/typespec-go/test/diagnostics.test.ts#label-ambiguous-template",
+          "packages/typespec-go/test/diagnostics.test.ts#label-not-constant",
+          "packages/typespec-go/test/external.test.ts#keeps diagnostic labels, object names and field lists across packages"
+        ]
+      },
+      "so": {
+        "status": "not-applicable",
+        "notes": "Schemas only."
+      }
+    },
+    {
+      "id": "diagnostics.application",
+      "area": "Validation",
+      "feature": "Application-defined problems, exact replacement and subtree suppression (presentation only)",
+      "go": {
+        "status": "supported",
+        "notes": "Report.Add and Report.Suppress with typed Scope prefixes; generated problems stay available (Generated); the error, status, union selection and hooks are unchanged.",
+        "tests": [
+          "packages/typespec-go/test/go/diagnostics/app_test.go#TestApplicationProblems",
+          "packages/typespec-go/test/go/diagnostics/app_test.go#TestApplicationProblemsWhenDecodingFailed",
+          "packages/typespec-go/test/go/diagnostics/app_test.go#TestHookProblems",
+          "packages/typespec-go/runtime/report_test.go#TestApplicationProblemsAndSuppression",
+          "examples/diagnostics/main_test.go#TestRetiredVersionHint"
+        ]
+      },
+      "so": {
+        "status": "not-applicable",
+        "notes": "Schemas only."
+      }
+    },
+    {
       "id": "named-arrays",
       "area": "Types",
       "feature": "Named array models (model Docs is Doc[]) and zero-element tuples",
