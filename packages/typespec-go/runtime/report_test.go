@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -436,3 +437,23 @@ func TestReportOfTruncatedCollection(t *testing.T) {
 
 // VariantError stays comparable with == (diagnostic metadata added no slices to it).
 var _ = VariantError{} == VariantError{}
+
+// The diagnostic handler and Report.WriteProblem answer with the status of the default handler.
+func TestDiagnosticHandlerStatus(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want int
+	}{
+		{Unauthenticated(errors.New("bad token")), 401},
+		{&RequestError{Kind: ErrBodyTooLarge, Err: errors.New("too large")}, 413},
+		{fmt.Errorf("wrapped: %w", errors.Join(ParamError("query", "n", RequiredError("missing")), Unauthenticated(errors.New("x")))), 400},
+	} {
+		def, diag := httptest.NewRecorder(), httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/", nil)
+		DefaultRequestErrorHandler(def, req, c.err)
+		DiagnosticRequestErrorHandler(expose)(diag, req, c.err)
+		if def.Code != c.want || diag.Code != def.Code {
+			t.Errorf("%v: default %d, diagnostic %d, want %d", c.err, def.Code, diag.Code, c.want)
+		}
+	}
+}
