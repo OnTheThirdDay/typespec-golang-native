@@ -33,3 +33,96 @@ model Gift {
 }
 
 @route("/orders") @post op createOrder(@body body: Order): void;
+
+// Paths: wire names, records, tuples, nested objects, missing, null, empty and zero values.
+model Profile {
+  @encodedName("application/json", "display_name") displayName: string;
+  labels?: Record<int32>;
+  pair?: [string, int32];
+  @minItems(1) tags?: string[];
+  nickname?: string | null;
+  @minValue(1) count?: int32;
+  @minLength(1) note?: string;
+  address?: Address;
+}
+
+model Address {
+  street: string;
+  @minLength(2) city: string;
+  zip: string;
+}
+
+@route("/profiles") @post op createProfile(@body body: Profile): void;
+@route("/batch") @post op batch(@body body: Profile[]): void;
+
+// Variants identified by a combination of constants, labelled by a template.
+@label("{type} {version}")
+union Doc {
+  v1: DocV1,
+  v2: DocV2,
+}
+
+model DocV1 {
+  type: "doc";
+  version: 1;
+  title: string;
+}
+
+model DocV2 {
+  type: "doc";
+  version: 2;
+  @minLength(3) title: string;
+  pages: int32;
+}
+
+// Nested and recursive discriminated unions.
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union Shape {
+  circle: Circle,
+  group: Group,
+}
+
+model Circle {
+  kind: "circle";
+  @minValue(0) radius: float64;
+}
+
+model Group {
+  kind: "group";
+  members: Shape[];
+}
+
+// An explicit variant label and an object name.
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union Pet {
+  @label("kitty") cat: Cat,
+  dog: Dog,
+}
+
+model Cat {
+  kind: "cat";
+  lives: int32;
+}
+
+@objectName("pet dog")
+model Dog {
+  kind: "dog";
+  name: string;
+}
+
+model Library {
+  docs?: Doc[];
+  shapes?: Shape[];
+  pets?: Pet[];
+  owner?: Owner;
+}
+
+@objectName("owner record")
+model Owner {
+  name: string;
+}
+
+@route("/library") @post op library(@body body: Library): void;
+
+// Parameters.
+@route("/search") @get op search(@query @minValue(1) limit: int32, @header("x-tag") tag?: "a" | "b"): void;

@@ -1,1 +1,1 @@
-{ "diagnostics": true, "unknown-properties": "reject" }
+{ "diagnostics": true, "unknown-properties": "reject", "validation-hooks": true }

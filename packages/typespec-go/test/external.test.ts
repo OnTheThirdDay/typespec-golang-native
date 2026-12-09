@@ -333,6 +333,70 @@ func TestIdentificationAcrossPackages(t *testing.T) {
     expect(test.ok, test.output).toBe(true);
   });
 
+  it("keeps diagnostic labels, object names and field lists across packages", async () => {
+    const lib = `namespace Data {
+      model EntryV1 { type: "entry"; version: 1; name: string; }
+      model EntryV2 { type: "entry"; version: 2; @minLength(2) name: string; count: int32; }
+      @TypeSpecGo.label("{type} v{version}") union Entry { v1: EntryV1, v2: EntryV2 }
+      @TypeSpecGo.objectName("stop command") model StopCmd { action: "stop"; reason: string; }
+      model StartCmd { action: "start"; at: int64; }
+    }`;
+    const diag = { diagnostics: true, "unknown-properties": "reject" };
+    const sharedDiag = await generateGoPackage({ "main.tsp": `import "@onthethirdday/typespec-go"; ${lib}` }, "ext-diag-shared", { module: "example.com/shared", "export-contract": true, ...diag });
+    expect(sharedDiag.diagnostics.map(d => d.message)).toEqual([]);
+    expect(JSON.parse(readFileSync(join(sharedDiag.dir, "typespec-go-contract.json"), "utf8")).options).toMatchObject({ diagnostics: "true" });
+    const code = (l: string) => `import "@typespec/http"; import "@onthethirdday/typespec-go"; using Http; ${l} @service namespace Api {
+      @discriminated(#{ envelope: "none", discriminatorPropertyName: "action" }) union Command { start: Data.StartCmd, stop: Data.StopCmd }
+      model Batch { entries: Data.Entry[]; commands: Command[]; }
+      @post op put(@body batch: Batch): void;
+    }`;
+    const opts = { module: "example.com/consumer", ...SHARED_RUNTIME, external: { Data: sharedDiag.dir } };
+    // Producer and consumer must agree on the option, and on the labels of the shared types.
+    for (const [name, o, source, message] of [
+      ["ext-diag-off", { "unknown-properties": "reject" }, lib, /option 'diagnostics' is 'false' here but 'true'/],
+      ["ext-diag-drift", diag, lib.replace("{type} v{version}", "{version}"), /'Data\.Entry' differs/],
+    ] as const) {
+      const mismatch = await generateGoPackage(code(source), name, { ...opts, ...o });
+      expect(mismatch.diagnostics.map(d => d.message).join("\n")).toMatch(message);
+      expect(mismatch.files.filter((f) => f.endsWith(".go"))).toEqual([]);
+    }
+    const plainShared = await generateGoPackage({ "main.tsp": `import "@onthethirdday/typespec-go"; ${lib}` }, "ext-diag-plain-shared", { module: "example.com/shared", "export-contract": true, "unknown-properties": "reject" });
+    const reverse = await generateGoPackage(code(lib), "ext-diag-reverse", { ...opts, external: { Data: plainShared.dir }, ...diag });
+    expect(reverse.diagnostics.map(d => d.message).join("\n")).toMatch(/option 'diagnostics' is 'true' here but 'false'/);
+    const r = await generateGoPackage(code(lib), "ext-diag-consumer", { ...opts, ...diag });
+    expect(r.diagnostics.map(d => d.message)).toEqual([]);
+    const work = join(r.dir, "..", "..", "go.work");
+    writeWork(work, sharedDiag.dir, r.dir);
+    writeFileSync(join(r.dir, "diag_test.go"), `package consumer
+import ("context"; "net/http"; "net/http/httptest"; "slices"; "strings"; "testing"; "example.com/shared/tsgo")
+type srv struct{}
+func (srv) Put(context.Context, PutRequestObject) (PutResponseObject, error) { return nil, nil }
+func TestDiagnosticsAcrossPackages(t *testing.T) {
+  opts := tsgo.DiagnosticOptions{ExposeValues: true}
+  var out []string
+  h := NewHandler(srv{}, ServerOptions{CollectErrors: true, RequestErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+    for _, d := range tsgo.DiagnoseRequest(r, err, opts).Problems() { out = append(out, d.Format(opts)) }
+    w.WriteHeader(400)
+  }})
+  body := \`{"entries":[{"type":"entry","version":2,"name":"x","count":"3"},{"type":"entry","version":7}],"commands":[{"action":"stop","reason":1,"why":2},{"action":"go"}]}\`
+  req := httptest.NewRequest("POST", "/", strings.NewReader(body))
+  req.Header.Set("Content-Type", "application/json")
+  h.ServeHTTP(httptest.NewRecorder(), req)
+  want := []string{
+    \`entries[0].name (entry v2): must be at least 2 characters long, got "x"\`,
+    \`entries[0].count (entry v2): must be an integer, got "3"\`,
+    \`entries[1].version: must be 1 or 2, got 7\`,
+    \`commands[0].reason (stop): must be a string, got 1\`,
+    \`commands[0].why (stop): is not a field of stop (fields: action, reason), got "why"\`,
+    \`commands[1].action: must be "start" or "stop", got "go"\`,
+  }
+  if !slices.Equal(out, want) { t.Fatalf("got\\n%s\\nwant\\n%s", strings.Join(out, "\\n"), strings.Join(want, "\\n")) }
+}
+`);
+    const test = goInWorkspace(work, r.dir, ["test", "-count=1", "."]);
+    expect(test.ok, test.output).toBe(true);
+  });
+
   it("lets an exporting service select types that only its consumers' responses write", async () => {
     const code = 'import "@typespec/http"; using Http; @service namespace Data { model Row { tag?: string | null; } model Other { n: int32; } @get op other(): Other; }';
     const exported = await generateGoPackage(code, "ext-export-service", { module: "example.com/shared", "export-contract": true, "response-unset-nullable": ["Data.Row.tag"] });

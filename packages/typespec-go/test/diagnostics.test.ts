@@ -57,6 +57,23 @@ ${H}@service namespace S; model Y { a: string; } model X { m: Record<Y[]>; } op 
   { name: "record-cookie", diag: "unsupported-http", message: /record-typed cookie/, code: `${H}@service namespace S; op f(@cookie c: Record<string>): void;` },
   { name: "uri-several-variables-optional", diag: "unsupported-http", message: /cannot uniquely separate/, code: `${H}@service namespace S; @route("/x/{a,b}") op f(@path a: string, @path b?: string): void;` },
   { name: "multipart-part-header", diag: "unsupported-http", message: /custom MIME headers/, code: `${H}@service namespace S; op f(@header contentType: "multipart/form-data", @multipartBody body: { a: HttpPart<{ @header("x-custom") h: string; @body body: string }> }): void;` },
+  // Diagnostic labels (TypeSpecGo.@label): invalid, unsatisfiable and ambiguous templates.
+  ...(() => {
+    const V = `model A { type: "a"; version: 1; n: int32; }
+model B { type: "a"; version: 2; n: string; }
+`;
+    return [
+      { name: "label-unmatched-open", diag: "invalid-label", message: /unmatched "\{"/, code: `${H}${V}@TypeSpecGo.label("{type") union U { a: A, b: B }` },
+      { name: "label-unmatched-close", diag: "invalid-label", message: /unmatched "\}"/, code: `${H}${V}@TypeSpecGo.label("type}") union U { a: A, b: B }` },
+      { name: "label-not-a-name", diag: "invalid-label", message: /does not name a property/, code: `${H}${V}@TypeSpecGo.label("{a b}") union U { a: A, b: B }` },
+      { name: "label-unknown-property", diag: "invalid-label", message: /A has no property "kind"/, code: `${H}${V}@TypeSpecGo.label("{kind}") union U { a: A, b: B }` },
+      { name: "label-not-constant", diag: "invalid-label", message: /"n" of A is not a constant/, code: `${H}${V}@TypeSpecGo.label("{n}") union U { a: A, b: B }` },
+      { name: "label-non-model-variant", diag: "invalid-label", message: /needs a model variant/, code: `${H}${V}@TypeSpecGo.label("{type}") union U { a: A, s: string }` },
+      { name: "label-empty", diag: "invalid-label", message: /is empty/, code: `${H}${V}union U { @TypeSpecGo.label("") a: A, b: B }` },
+      { name: "label-ambiguous-template", diag: "invalid-label", message: /both have the label "a"/, code: `${H}${V}@TypeSpecGo.label("{type}") union U { a: A, b: B }` },
+      { name: "label-ambiguous-explicit", diag: "invalid-label", message: /both have the label "x"/, code: `${H}${V}union U { @TypeSpecGo.label("x") a: A, @TypeSpecGo.label("x") b: B }` },
+    ];
+  })(),
   { name: "uri-prefix-modifier", diag: "unsupported-http", message: /prefix modifier/, code: `${H}@service namespace S; @route("/x/{a:3}") op f(@path a: string): void;` },
   { name: "xml-nullable", diag: "unsupported-http", message: /nullable properties have no XML/, code: `import "@typespec/xml";\n${H}@service namespace S; model X { a: string | null; } op f(@header contentType: "application/xml", @body b: X): void;` },
   { name: "xml-nested-collection", diag: "unsupported-http", message: /nested collections/, code: `import "@typespec/xml";\n${H}@service namespace S; model X { a: string[][]; } op f(@header contentType: "application/xml", @body b: X): void;` },
@@ -105,6 +122,30 @@ describe("integer-type: int64 diagnostics are specific to the bounded representa
       expect(r.diagnostics.map((d) => `${d.code}: ${d.message}`)).toEqual([]);
     });
   }
+});
+
+describe("diagnostics option", () => {
+  const code = readFileSync(join(import.meta.dirname, "go", "diagnostics", "main.tsp"), "utf8");
+  // Without the option, labels and object names change nothing: no diagnostic metadata, the
+  // decoder's body is not recorded, and the output equals that of an explicit false.
+  it("generates no diagnostic metadata when off", async () => {
+    const off = await generateGoPackage(code, "diag-option-off", { "unknown-properties": "reject" } as any);
+    const no = await generateGoPackage(code, "diag-option-false", { "unknown-properties": "reject", diagnostics: false } as any);
+    expect(off.diagnostics.map((d) => `${d.code}: ${d.message}`)).toEqual([]);
+    const read = (dir: string) => ["models.go", "server.go"].map((f) => readFileSync(join(dir, f), "utf8"));
+    const [models, server] = read(off.dir);
+    expect(read(no.dir)).toEqual([models, server]);
+    for (const construct of ["ObjectInfo", "WithPartialObject", "Label:", "InLabeled", "ReadDiscriminatorOf", "InVariant(", "WithDeclaredValues", "failures.Source", "failures.ValidationError", "failures.DecodedBodyError"]) {
+      expect(models + server, construct).not.toContain(construct);
+    }
+  });
+  it("generates diagnostic metadata when on", async () => {
+    const on = await generateGoPackage(code, "diag-option-on", { "unknown-properties": "reject", diagnostics: true } as any);
+    const models = readFileSync(join(on.dir, "models.go"), "utf8");
+    expect(models).toContain('Label: "doc 2"');
+    expect(models).toContain('Name: "owner record"');
+    expect(readFileSync(join(on.dir, "server.go"), "utf8")).toContain("failures.Source(data)");
+  });
 });
 
 describe("Structured Output decorators", () => {
