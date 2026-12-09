@@ -86,10 +86,8 @@ func segmentPrefix(segment any) pathPrefix {
 // typedSegment normalizes a path segment: integers are indices (int), strings keys.
 func typedSegment(segment any) (any, bool) {
 	switch s := segment.(type) {
-	case string:
-		return s, true
-	case int:
-		return s, true
+	case string, int:
+		return segment, true // not boxed again
 	case int64:
 		return int(s), true
 	case int32:
@@ -155,8 +153,13 @@ func prefixMulti(prefix pathPrefix, root *MultiError) error {
 }
 
 func escapePointer(s string) string {
-	return strings.NewReplacer("~", "~0", "/", "~1").Replace(s)
+	if !strings.ContainsAny(s, "~/") {
+		return s
+	}
+	return pointerEscaper.Replace(s)
 }
+
+var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
 
 func decodeErrorf(format string, args ...any) error {
 	return &DecodeError{Err: fmt.Errorf(format, args...)}
