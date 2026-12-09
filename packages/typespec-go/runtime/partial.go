@@ -24,6 +24,9 @@ type partialState struct {
 	// objects describe the generated models the failure is in (WithPartialObject), at positions
 	// relative like failed.
 	objects []objectRef
+	// truncated: the failure is a collection that stopped at MaxCollectedErrors, so it does not
+	// list every problem (Report.Incomplete).
+	truncated bool
 }
 
 func (s partialState) prefixed(prefix pathPrefix) partialState {
@@ -50,21 +53,22 @@ func withState(err error, s partialState) error {
 	switch e := err.(type) {
 	case *DecodeError:
 		c := *e
-		c.partialState = s.keepObjects(e.objects)
+		c.partialState = s.keep(e.partialState)
 		return &c
 	case *MultiError:
 		c := *e
-		c.partialState = s.keepObjects(e.objects)
+		c.partialState = s.keep(e.partialState)
 		return &c
 	}
 	return &DecodeError{Err: err, partialState: s}
 }
 
-// keepObjects adds the object descriptions an error already carries (diagnostics).
-func (s partialState) keepObjects(existing []objectRef) partialState {
-	if len(existing) > 0 {
-		s.objects = append(slices.Clone(existing), s.objects...)
+// keep adds the object descriptions and the truncation an error already carries (diagnostics).
+func (s partialState) keep(existing partialState) partialState {
+	if len(existing.objects) > 0 {
+		s.objects = append(slices.Clone(existing.objects), s.objects...)
 	}
+	s.truncated = s.truncated || existing.truncated
 	return s
 }
 
@@ -100,7 +104,7 @@ func wholeFailure(err error) error {
 func collectionFailure(errs []error, truncated bool) error {
 	err := joinErrors(errs)
 	if truncated {
-		return withState(err, partialState{failed: []string{""}})
+		return withState(err, partialState{failed: []string{""}, truncated: true})
 	}
 	return withState(err, partialState{failed: FailedPaths(err)})
 }

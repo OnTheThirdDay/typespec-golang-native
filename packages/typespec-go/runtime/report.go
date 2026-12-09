@@ -90,8 +90,9 @@ type Report struct {
 	generated  []Diagnostic
 	added      []Diagnostic
 	suppressed []Scope
-	// Incomplete: the error could not be enumerated completely (traversal budget or problem
-	// limit), so the report does not claim to list every problem.
+	// Incomplete: the error does not list every problem (a collection stopped at
+	// MaxCollectedErrors, the traversal budget or MaxProblems was reached), so neither does the
+	// report.
 	Incomplete bool
 	next       int
 }
@@ -128,6 +129,9 @@ func diagnose(r *http.Request, err error, opts DiagnosticOptions) *Report {
 		if len(rep.generated) == opts.MaxProblems {
 			rep.Incomplete = true
 			return false
+		}
+		if p.truncated {
+			rep.Incomplete = true // a collection stopped collecting
 		}
 		d, decl := diagnosticOf(p)
 		d.seq = rep.next

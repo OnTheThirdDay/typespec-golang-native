@@ -37,6 +37,8 @@ type treeContext struct {
 	segs     []any
 	variants []VariantContext
 	objects  []objectRef
+	// truncated: the problem is in a collection that stopped at MaxCollectedErrors.
+	truncated bool
 }
 
 // objectRef is a generated model described for diagnostics, at a position of the tree.
@@ -53,6 +55,7 @@ func (ctx *treeContext) enter(path string, segs []any, s partialState) {
 	}
 	ctx.segs = joinSegments(ctx.path, ctx.segs, path, segs)
 	ctx.path += path
+	ctx.truncated = ctx.truncated || s.truncated
 }
 
 func (ctx *treeContext) wrap(err error) {

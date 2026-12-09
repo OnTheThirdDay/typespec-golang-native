@@ -412,3 +412,24 @@ func TestReportLimits(t *testing.T) {
 		t.Fatalf("%+v", d.Value)
 	}
 }
+
+// A collection that stopped at MaxCollectedErrors makes the report incomplete, also when the
+// problems it kept fit the report.
+func TestReportOfTruncatedCollection(t *testing.T) {
+	items := func(n int) string {
+		return "[" + strings.TrimSuffix(strings.Repeat(`"x",`, n), ",") + "]"
+	}
+	codec := ArrayCodec(IntCodec[int32]())
+	_, err := codec.Decode([]byte(items(MaxCollectedErrors)))
+	if rep := Diagnose(err, DiagnosticOptions{MaxProblems: 1000}); rep.Incomplete || len(rep.Problems()) != MaxCollectedErrors {
+		t.Fatalf("complete collection: %v %d", rep.Incomplete, len(rep.Problems()))
+	}
+	_, err = codec.Decode([]byte(items(MaxCollectedErrors + 5)))
+	if rep := Diagnose(WithPartial(err, nil), DiagnosticOptions{MaxProblems: 1000}); !rep.Incomplete || len(rep.Problems()) != MaxCollectedErrors {
+		t.Fatalf("truncated collection: %v %d", rep.Incomplete, len(rep.Problems()))
+	}
+	// Nested below a path.
+	if rep := Diagnose(WithPath("a", err), DiagnosticOptions{MaxProblems: 1000}); !rep.Incomplete {
+		t.Fatal("nested truncated collection")
+	}
+}
