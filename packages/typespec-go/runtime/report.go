@@ -583,21 +583,28 @@ func samePath(a, b []any) bool {
 }
 
 // DiagnosticRequestErrorHandler writes the RFC 9457 problem document of DefaultRequestErrorHandler,
-// with the same status, and adds the request's diagnostics (DiagnoseRequest) as "diagnostics":
-// each one with its formatted "text" line. Values are included only with opts.ExposeValues.
+// with the same status, and adds the request's diagnostics (DiagnoseRequest, WriteProblem).
+// Values are included only with opts.ExposeValues.
 func DiagnosticRequestErrorHandler(opts DiagnosticOptions) func(http.ResponseWriter, *http.Request, error) {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
-		rep := DiagnoseRequest(r, err, opts)
-		problems := rep.Problems()
-		views := make([]DiagnosticText, len(problems))
-		for i, d := range problems {
-			views[i] = DiagnosticText{Text: d.Format(opts), Diagnostic: d}
-		}
-		writeRequestProblemWith(w, err, func(p *Problem) {
-			p.Diagnostics = views
-			p.Incomplete = rep.Incomplete
-		})
+		DiagnoseRequest(r, err, opts).WriteProblem(w)
 	}
+}
+
+// WriteProblem writes the problem document of DefaultRequestErrorHandler for the report's error,
+// with the same status, and adds the presented problems (Problems, application problems
+// included) as "diagnostics", each with its formatted "text" line, and "incomplete" when the
+// report is incomplete.
+func (rep *Report) WriteProblem(w http.ResponseWriter) {
+	problems := rep.Problems()
+	views := make([]DiagnosticText, len(problems))
+	for i, d := range problems {
+		views[i] = DiagnosticText{Text: d.Format(rep.opts), Diagnostic: d}
+	}
+	writeRequestProblemWith(w, rep.err, func(p *Problem) {
+		p.Diagnostics = views
+		p.Incomplete = rep.Incomplete
+	})
 }
 
 // DiagnosticText is a diagnostic with its formatted line (DiagnosticRequestErrorHandler).

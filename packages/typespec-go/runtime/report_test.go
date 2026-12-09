@@ -54,6 +54,10 @@ func TestFormatPath(t *testing.T) {
 		{Path{"a.b", "c/d", "e[0]", `q"t`, "tab\t"}, `body["a.b"]["c/d"]["e[0]"]["q\"t"]["tab\t"]`},
 		{Path{"html", "<b>&"}, `html["<b>&"]`},
 		{Path{"x", 0, 1}, "x[0][1]"},
+		// A first key spelled like the root is not the root.
+		{Path{"body"}, `body["body"]`},
+		{Path{"body", 0}, `body["body"][0]`},
+		{Path{"x", "body"}, "x.body"},
 	} {
 		if got := FormatPath("body", c.path); got != c.want {
 			t.Errorf("%#v: %s, want %s", c.path, got, c.want)

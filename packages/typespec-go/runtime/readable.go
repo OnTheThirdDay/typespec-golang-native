@@ -26,7 +26,8 @@ const maxNumberText = 100
 //
 // An identifier is a non-empty key whose first character is a Unicode letter or "_" and whose
 // other characters are letters, decimal digits or "_". Other keys, including "", "0", and keys
-// with spaces, dots, brackets, quotes or slashes, are written as JSON strings in brackets.
+// with spaces, dots, brackets, quotes or slashes, are written as JSON strings in brackets, as
+// is a first key equal to root (`body["body"]`), so that every path has its own text.
 func FormatPath(root string, p Path) string {
 	return formatPath(root, p, false)
 }
@@ -48,7 +49,8 @@ func formatPath(root string, p Path, keep bool) string {
 			b.WriteString(strconv.Itoa(s))
 			b.WriteByte(']')
 		case string:
-			if identifier(s) {
+			// A first key spelled like the root is bracketed: `body["body"]` is not `body`.
+			if identifier(s) && (i > 0 || keep || s != root) {
 				if i > 0 || keep {
 					b.WriteByte('.')
 				}
