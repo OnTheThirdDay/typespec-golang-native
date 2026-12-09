@@ -610,7 +610,8 @@ recording typed path segments where paths are built, plus keeping a reference to
 * New fields in public runtime structs: `DecodeProblem.Declared`, `ValidationError.Segments` and
   `Variants` (not serialized), `UnionVariant.Label` and `Types`, `VariantError.Label`,
   `Problem.Diagnostics` and `Incomplete`. Code that builds these structs with unkeyed composite
-  literals must name the fields. New runtime files (`diagnostics.go`, `diagsource.go`,
+  literals must name the fields. `ValidationError` is no longer comparable with `==`, and
+  `reflect.DeepEqual` comparisons of validation errors see the new fields. New runtime files (`diagnostics.go`, `diagsource.go`,
   `readable.go`, `report.go`) are part of the vendored runtime.
 * The `TypeSpecGo` decorators are ignored by other emitters (the Structured Output emitter
   allows them).

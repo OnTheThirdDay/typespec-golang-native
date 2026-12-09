@@ -409,7 +409,7 @@ func attribute(variant, label string, err error, quiet bool) error {
 		}
 		return &MultiError{Errors: out, partialState: e.partialState}
 	case *DecodeError:
-		return &DecodeError{Path: e.Path, Err: &VariantError{Variant: variant, Label: label, Err: e.Err, at: e.Path, atSegs: e.segs, quiet: quiet}, Value: e.Value, segs: e.segs, partialState: e.partialState}
+		return &DecodeError{Path: e.Path, Err: &VariantError{Variant: variant, Label: label, Err: e.Err, at: e.Path, atTyped: typedPointer(e.Path, e.segs), quiet: quiet}, Value: e.Value, segs: e.segs, partialState: e.partialState}
 	}
 	return &DecodeError{Err: &VariantError{Variant: variant, Label: label, Err: err, quiet: quiet}}
 }
@@ -434,9 +434,9 @@ type VariantError struct {
 	// Label is the variant's diagnostic label ("" when the generated code carries none).
 	Label string
 
-	at     string // path of the failure relative to the union value (Details)
-	atSegs []any  // typed segments of at
-	quiet  bool   // the message is Err's (discriminated unions)
+	at      string // path of the failure relative to the union value (Details)
+	atTyped bool   // the segments of at are typed (diagnostics)
+	quiet   bool   // the message is Err's (discriminated unions)
 }
 
 func (e *VariantError) Error() string {

@@ -45,6 +45,10 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
   - `VariantError.Label`;
   - `Problem.Diagnostics` and `Incomplete` (omitted when empty).
 
+  `ValidationError` is no longer comparable with `==`, because its typed path is a slice. Tests
+  that compare validation errors with `reflect.DeepEqual` also see `Segments` and `Variants`.
+  Compare the fields you need.
+
   New runtime files: `diagnostics.go`, `diagsource.go`, `readable.go`, `report.go`. Packages
   sharing declarations must be regenerated with the same version (the runtime hash changes).
 - Runtime: JSON Pointer escaping no longer builds a replacer per path segment. This removes

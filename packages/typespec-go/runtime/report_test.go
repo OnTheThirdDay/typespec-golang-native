@@ -433,3 +433,6 @@ func TestReportOfTruncatedCollection(t *testing.T) {
 		t.Fatal("nested truncated collection")
 	}
 }
+
+// VariantError stays comparable with == (diagnostic metadata added no slices to it).
+var _ = VariantError{} == VariantError{}

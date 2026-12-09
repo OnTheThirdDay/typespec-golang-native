@@ -290,8 +290,8 @@ func (w *errorWalk) branch(err error, ctx treeContext, v treeVisitor) (treeFrame
 			union := strings.TrimSuffix(ctx.path, e.at)
 			ctx.unions = append(ctx.unions, UnionChoice{Path: union, Variant: e.Variant})
 			var segs Path
-			if typedPointer(ctx.path, ctx.segs) && typedPointer(e.at, e.atSegs) {
-				segs = Path(ctx.segs[:len(ctx.segs)-len(e.atSegs)])
+			if n := strings.Count(e.at, "/"); typedPointer(ctx.path, ctx.segs) && e.atTyped && n <= len(ctx.segs) {
+				segs = Path(ctx.segs[:len(ctx.segs)-n])
 			}
 			ctx.variants = append(ctx.variants, VariantContext{Path: segs, Variant: e.Variant, Label: e.Label})
 			if e.Err != nil {
