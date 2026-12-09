@@ -589,8 +589,9 @@ reports with their messages, and reports never run them again.
 ### Limits and security
 
 Reports use the error-tree budgets of `Details` and take at most `opts.MaxProblems` problems
-(default `MaxCollectedErrors`), setting `Report.Incomplete` when either limit is reached or a decoded collection stopped at `MaxCollectedErrors`. Fail-fast
-servers report their first failure, and a report never claims to list every problem. `JSONSource`
+(default `MaxCollectedErrors`), setting `Report.Incomplete` when either limit is reached or a
+decoded collection stopped at `MaxCollectedErrors`. Fail-fast servers report their first failure,
+and a report never claims to list every problem. `JSONSource`
 scans at most a few times the document's size and bounds path depth (1000). A report retains
 the body only as long as the error that references it. Text formatting runs only when
 `Problems`, `Format` or `WriteProblem` is called. On the success path, the only diagnostic work is
