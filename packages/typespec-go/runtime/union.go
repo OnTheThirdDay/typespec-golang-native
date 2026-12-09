@@ -251,10 +251,11 @@ func unionFailure(data []byte, kind JSONKind, failed []VariantError, consts [][]
 				// The variants matching the most constants all declare p, and the value matches
 				// none of them: p is what fails (`version: 3` among `type: "item"` variants).
 				got := "missing"
-				if raw, found := r.fields[p]; found {
+				raw, found := r.fields[p]
+				if found {
 					got = truncate(string(bytes.TrimSpace(raw)))
 				}
-				return WithPath(p, &UnionError{Kind: kind, Variants: pick(failed, closest), allowed: values, msg: fmt.Sprintf("%s identifies no union variant (expected %s)", got, joinLimited(values, " or "))})
+				return WithPath(p, &UnionError{Kind: kind, Variants: pick(failed, closest), allowed: values, absent: !found, msg: fmt.Sprintf("%s identifies no union variant (expected %s)", got, joinLimited(values, " or "))})
 			}
 		}
 	}
@@ -455,6 +456,7 @@ type UnionError struct {
 	Variants []VariantError
 	msg      string
 	allowed  []string // constant values of the shared constant property (JSON), when it identifies none
+	absent   bool     // the shared constant property is missing
 }
 
 // Bounds of UnionError messages: listed variants and length of each variant's message.

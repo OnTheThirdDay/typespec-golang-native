@@ -28,11 +28,20 @@ const maxNumberText = 100
 // other characters are letters, decimal digits or "_". Other keys, including "", "0", and keys
 // with spaces, dots, brackets, quotes or slashes, are written as JSON strings in brackets.
 func FormatPath(root string, p Path) string {
+	return formatPath(root, p, false)
+}
+
+// formatPath formats a path; keep begins it with root also before an identifier key
+// (`query.limit`).
+func formatPath(root string, p Path, keep bool) string {
 	var b strings.Builder
+	if keep && len(p) > 0 {
+		b.WriteString(root)
+	}
 	for i, seg := range p {
 		switch s := seg.(type) {
 		case int:
-			if i == 0 {
+			if i == 0 && !keep {
 				b.WriteString(root)
 			}
 			b.WriteByte('[')
@@ -40,12 +49,12 @@ func FormatPath(root string, p Path) string {
 			b.WriteByte(']')
 		case string:
 			if identifier(s) {
-				if i > 0 {
+				if i > 0 || keep {
 					b.WriteByte('.')
 				}
 				b.WriteString(s)
 			} else {
-				if i == 0 {
+				if i == 0 && !keep {
 					b.WriteString(root)
 				}
 				b.WriteByte('[')
@@ -53,7 +62,7 @@ func FormatPath(root string, p Path) string {
 				b.WriteByte(']')
 			}
 		default:
-			if i == 0 {
+			if i == 0 && !keep {
 				b.WriteString(root)
 			}
 			b.WriteString("[?]")
@@ -283,6 +292,7 @@ type declaration struct {
 	field  *FieldInfo
 	object string
 	fields []string
+	absent bool // the value is missing (a union constant property)
 }
 
 // readable returns the default English message fragment of a diagnostic.
@@ -316,6 +326,9 @@ func readable(d *Diagnostic, decl declaration) string {
 	case ProblemDuplicateProperty:
 		return "is a duplicate field"
 	case ProblemLiteral, ProblemEnum, ProblemDiscriminator:
+		if decl.absent && len(values) > 0 {
+			return "is required and must be " + listValues(values)
+		}
 		if len(values) > 0 {
 			return "must be " + listValues(values)
 		}
@@ -339,7 +352,13 @@ func readable(d *Diagnostic, decl declaration) string {
 	case ProblemPrecision:
 		return "is too large or too precise to be represented exactly"
 	case ProblemFormat:
+		// A parameter is text: its value is the number itself, not a JSON string.
+		text := d.Location != "" && d.Location != "body"
 		switch {
+		case text && (strings.HasPrefix(det.Expected, "int") || strings.HasPrefix(det.Expected, "uint") || det.Expected == "integer"):
+			return "must be an integer"
+		case text && (strings.HasPrefix(det.Expected, "float") || det.Expected == "number" || det.Expected == "decimal"):
+			return "must be a number"
 		case strings.HasPrefix(det.Expected, "int") || strings.HasPrefix(det.Expected, "uint") || det.Expected == "integer":
 			return "must be a string containing an integer"
 		case strings.HasPrefix(det.Expected, "float") || det.Expected == "number" || det.Expected == "decimal":

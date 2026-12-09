@@ -324,9 +324,12 @@ func (rep *Report) resolve(r *http.Request, ds []Diagnostic) {
 			reqs = append(reqs, SourceRequest{Path: d.Path, Key: d.Key, MaxBytes: rep.opts.MaxValueBytes})
 			idx = append(idx, i)
 		case r != nil && len(d.Path) == 0 && d.Parameter != "":
-			if text, ok := parameterText(r, d.Location, d.Parameter); ok {
+			switch text, state := parameterText(r, d.Location, d.Parameter); state {
+			case SourcePresent:
 				d.Value = boundedSource(SourcePresent, []byte(jsonText(text)), 0, rep.opts.MaxValueBytes)
 				d.Value.Positioned, d.Value.Offset = false, 0
+			case SourceMissing:
+				d.Value = SourceValue{State: SourceMissing}
 			}
 		}
 	}
@@ -359,30 +362,39 @@ func (rep *Report) expose(d *Diagnostic) {
 	}
 }
 
-// parameterText returns the raw text of a query, header or cookie parameter.
-func parameterText(r *http.Request, location, name string) (string, bool) {
+// parameterText returns the raw text of a query, header or cookie parameter: SourcePresent
+// with one value, SourceMissing without one, SourceUnavailable otherwise (repeated values,
+// other locations).
+func parameterText(r *http.Request, location, name string) (string, SourceState) {
+	var vs []string
 	switch location {
 	case "query":
-		vs, ok := r.URL.Query()[name]
-		if ok && len(vs) == 1 {
-			return vs[0], true
-		}
+		vs = r.URL.Query()[name]
 	case "header":
-		if vs := r.Header.Values(name); len(vs) == 1 {
-			return vs[0], true
-		}
+		vs = r.Header.Values(name)
 	case "cookie":
-		if c, err := r.Cookie(name); err == nil {
-			return c.Value, true
+		c, err := r.Cookie(name)
+		if err != nil {
+			return "", SourceMissing
 		}
+		return c.Value, SourcePresent
+	default:
+		return "", SourceUnavailable
 	}
-	return "", false
+	switch len(vs) {
+	case 0:
+		return "", SourceMissing
+	case 1:
+		return vs[0], SourcePresent
+	}
+	return "", SourceUnavailable
 }
 
 // Format formats a problem as one line: `<path> (<variant>): <message>, got <value>`. The
 // variant is the label of the innermost identified union variant that has one; it is omitted
 // without one. ", got …" is omitted when the value is missing, unavailable or withheld.
-// Parameters are named `<location>.<name>` (`query.limit`, `header["x-tag"]`).
+// Parameters are named `<location>.<name>` (`query.limit`, `header["x-tag"]`), and their
+// positions continue from there (`query.ids[1]`).
 func (d Diagnostic) Format(opts DiagnosticOptions) string {
 	var b strings.Builder
 	b.WriteString(d.FormatPath(opts))
@@ -407,15 +419,16 @@ func (d Diagnostic) FormatPath(opts DiagnosticOptions) string {
 	if root == "" {
 		root = "body"
 	}
+	keep := false
 	if d.Parameter != "" {
-		root = FormatPath(d.Location, Path{d.Parameter})
-	} else if d.Location != "" && d.Location != "body" {
-		root = d.Location
+		root, keep = formatPath(d.Location, Path{d.Parameter}, d.Location != ""), true
+	} else if !documentLocation(d.Location) {
+		root, keep = d.Location, true
 	}
 	if d.Untyped {
 		return root + d.Pointer
 	}
-	return FormatPath(root, d.Path)
+	return formatPath(root, d.Path, keep)
 }
 
 // pointerOf returns the JSON Pointer of a typed path.
@@ -477,6 +490,7 @@ func diagnosticOf(p treeProblem) (Diagnostic, declaration) {
 		decl.types, decl.values = prob.Declared.Types, prob.Declared.Values
 	}
 	if ue, ok := p.leaf.(*UnionError); ok {
+		decl.absent = ue.absent
 		for _, v := range ue.Variants {
 			if v.Label != "" {
 				d.Candidates = append(d.Candidates, v.Label)
@@ -505,13 +519,19 @@ func diagnosticOf(p treeProblem) (Diagnostic, declaration) {
 			d.Object = obj.Name
 		}
 		if d.Key {
+			// The object is named by the variant it was identified as, as the request body, or
+			// by its declaration.
+			label := ""
 			for i := len(variants) - 1; i >= 0; i-- {
 				if variants[i].Label != "" && samePath(variants[i].Path, parent) {
-					d.Object = variants[i].Label
+					label = variants[i].Label
 					break
 				}
 			}
-			if d.Object == "" && len(parent) == 0 && d.Location == "body" && d.Parameter == "" {
+			switch {
+			case label != "":
+				d.Object = label
+			case len(parent) == 0 && d.Location == "body" && d.Parameter == "":
 				d.Object = "the request"
 			}
 			if d.Object == "" {
