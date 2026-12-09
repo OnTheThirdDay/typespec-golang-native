@@ -148,6 +148,8 @@ export interface Variant {
   /** Discriminator value (discriminated unions). */
   tag?: string;
   type: GoType;
+  /** The TypeSpec union variant or derived model the variant comes from (diagnostic labels). */
+  source?: Type;
 }
 
 export type DeclKind = "model" | "enum" | "union" | "scalar" | "tuple" | "poly" | "array";
@@ -179,7 +181,7 @@ export interface Decl {
   variants?: Variant[];
   discriminator?: { property: string; envelope: "object" | "none"; envelopeProperty: string };
   /** Variant for undeclared discriminator values: the base model (inheritance) or the default variant. */
-  fallback?: { name: string; type: GoType };
+  fallback?: { name: string; type: GoType; source?: Type };
   /** scalar */
   scalarBase?: GoType;
   scalarConstraints?: Constraints;
@@ -203,6 +205,8 @@ export interface Decl {
    * for visibility, merge-patch and polymorphic variants (`Shop.Widget@Create`, `Shop.Pet@Union`).
    */
   key?: string;
+  /** Diagnostic labels of the variants of a union, in Kind order (option diagnostics). */
+  labels?: string[];
   /** Excluded from Go generation (option `exclude`): never generated, must not be referenced. */
   excluded?: boolean;
   /** Declared by an external package (option `external`): referenced, never generated here. */
@@ -237,6 +241,8 @@ export interface GeneratorPolicies {
   defaultGetters?: boolean;
   /** `union-accessors`: unions get accessors of the properties that every variant has. */
   unionAccessors?: boolean;
+  /** `diagnostics`: diagnostic metadata in generated code (tsgo.Diagnose). */
+  diagnostics?: boolean;
 }
 
 interface Ctx {
@@ -285,6 +291,7 @@ export class GoModelGenerator {
   readonly orderedRecords: boolean;
   readonly defaultGetters: boolean;
   readonly unionAccessors: boolean;
+  readonly diagnosticMetadata: boolean;
 
   constructor(
     readonly program: Program,
@@ -310,6 +317,7 @@ export class GoModelGenerator {
     this.orderedRecords = !!policies.orderedRecords;
     this.defaultGetters = !!policies.defaultGetters;
     this.unionAccessors = !!policies.unionAccessors;
+    this.diagnosticMetadata = !!policies.diagnostics;
   }
 
   /**
@@ -858,9 +866,9 @@ export class GoModelGenerator {
         d.variants = [];
         for (const [tag, derived] of info.variants) {
           const t = this.modelRef(derived, { ...ctx, hint: derived.name });
-          d.variants.push({ name: exportedName(derived.name), tag, type: t });
+          d.variants.push({ name: exportedName(derived.name), tag, type: t, source: derived });
         }
-        d.fallback = { name: "Base", type: this.namedRef(this.modelDecl(base, ctx)) };
+        d.fallback = { name: "Base", type: this.namedRef(this.modelDecl(base, ctx)), source: base };
       },
       () => undefined,
     );
@@ -1072,7 +1080,7 @@ export class GoModelGenerator {
       let vn = typeof v.name === "string" ? exportedName(v.name) : this.argName(v.type);
       while (used.has(vn)) vn += String(i);
       used.add(vn);
-      return { name: vn, type: this.typeRef(v.type, { ...ctx, hint: base + vn }) };
+      return { name: vn, type: this.typeRef(v.type, { ...ctx, hint: base + vn }), source: v };
     });
     return d;
   }
@@ -1096,12 +1104,12 @@ export class GoModelGenerator {
       let name = exportedName(tag);
       while (usedNames.has(name)) name += "_";
       usedNames.add(name);
-      d.variants.push({ name, tag, type: this.typeRef(t, { ...ctx, hint: base + exportedName(tag) }) });
+      d.variants.push({ name, tag, type: this.typeRef(t, { ...ctx, hint: base + exportedName(tag) }), source: [...u.variants.values()].find((x) => x.name === tag) ?? t });
     }
     if (disc.defaultVariant) {
       // Unnamed variant: receives every undeclared discriminator value (encoded as-is).
       if (disc.options.envelope !== "none") this.fail(u, "a default variant needs envelope \"none\" (the envelope names the variant)");
-      d.fallback = { name: "Default", type: this.typeRef(disc.defaultVariant, { ...ctx, hint: base + "Default" }) };
+      d.fallback = { name: "Default", type: this.typeRef(disc.defaultVariant, { ...ctx, hint: base + "Default" }), source: disc.defaultVariant };
     }
     return d;
   }

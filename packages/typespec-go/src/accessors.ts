@@ -15,6 +15,7 @@
  * variant that are read differently are listed, with the reason, in the union's doc comment.
  */
 import { Code, docComment, goRawString, goString } from "./gowriter.js";
+import type { Type } from "@typespec/compiler";
 import type { Decl, Field, GoModelGenerator, GoType } from "./model.js";
 
 /** Methods a generated model or union can have besides its getters or accessors. */
@@ -124,7 +125,7 @@ interface Accessors {
 const accessorCache = new WeakMap<Decl, Accessors | null>();
 
 /** Variants of a union or polymorphic declaration in Kind order (1, 2, …), fallback last. */
-export function unionVariants(d: Decl): { name: string; type: GoType }[] {
+export function unionVariants(d: Decl): { name: string; type: GoType; tag?: string; source?: Type }[] {
   const fallback = d.fallback && (d.discriminator || d.kind === "poly") ? [d.fallback] : [];
   return [...(d.variants ?? []), ...fallback];
 }

@@ -54,6 +54,7 @@ const REPRESENTATION_OPTIONS = {
 const OPTIONAL_REPRESENTATION_OPTIONS = {
   "default-getters": "false",
   "union-accessors": "false",
+  diagnostics: "false",
 } as const;
 
 const ALL_REPRESENTATION_OPTIONS: Record<string, string> = { ...REPRESENTATION_OPTIONS, ...OPTIONAL_REPRESENTATION_OPTIONS };

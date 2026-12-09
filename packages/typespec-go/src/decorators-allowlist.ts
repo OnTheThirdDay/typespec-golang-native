@@ -130,6 +130,9 @@ const HANDLED = new Set([
   "StructuredOutput.@structuredOutput",
   "StructuredOutput.@schemaName",
   "StructuredOutput.@defaultFactory",
+  // typespec-go diagnostic labels and object names (presentation only, read by the emitter)
+  "TypeSpecGo.@label",
+  "TypeSpecGo.@objectName",
   // Spector (official HTTP conformance specs) scenario documentation
   "TypeSpec.Spector.@scenario",
   "TypeSpec.Spector.@scenarioDoc",

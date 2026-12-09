@@ -56,6 +56,9 @@ const HANDLED = new Set([
   "StructuredOutput.@structuredOutput",
   "StructuredOutput.@schemaName",
   "StructuredOutput.@defaultFactory",
+  // typespec-go diagnostic labels and object names: presentation in generated Go, no schema effect
+  "TypeSpecGo.@label",
+  "TypeSpecGo.@objectName",
 ]);
 
 /** Implementation-detail decorators without a declaration (doc comments, template instantiation helpers). */

@@ -1,6 +1,7 @@
 /** Go code for declarations collected by GoModelGenerator. */
 import { getNamespaceFullName, resolveEncodedName, type Type } from "@typespec/compiler";
 import { emitDefaultGetters, emitUnionAccessors, omittedAccessorsDoc } from "./accessors.js";
+import { emitObjectInfo, goStrings, goValues, jsonTypes, objectInfoRef } from "./diagmeta.js";
 import { Code, declRef, docComment, goRawString, goString } from "./gowriter.js";
 import { arrayType, type Decl, type Field, type GoModelGenerator, type GoType, hasConstraints } from "./model.js";
 
@@ -184,7 +185,7 @@ export function emitDecl(g: GoModelGenerator, d: Decl, out: Code, canonical = fa
       if (!canonical) g.xml?.emit(d, out);
       return;
     case "enum":
-      emitEnum(d, out);
+      emitEnum(g, d, out);
       break;
     case "union":
       return d.discriminator ? emitDiscriminatedUnion(g, d, out) : emitUnion(g, d, out);
@@ -306,7 +307,8 @@ Properties excluded by visibility (accepted and discarded when decoding): ${[...
   }
   if (d.additional) out.line(`tsgo.${g.orderedRecords ? "ReadAdditionalOrdered" : "ReadAdditional"}(r, &out.AdditionalProperties, ${d.additional.codec})`);
   // On failure the properties that decoded are kept (tsgo.Partial): *m is left unchanged.
-  out.open(`if err := r.Finish(${d.closed ? "tsgo.RejectUnknown" : g.unknownPolicy}); err != nil {`).line("return tsgo.WithPartial(err, out)").close();
+  const partial = g.diagnosticMetadata ? `tsgo.WithPartialObject(err, out, ${objectInfoRef(d)})` : "tsgo.WithPartial(err, out)";
+  out.open(`if err := r.Finish(${d.closed ? "tsgo.RejectUnknown" : g.unknownPolicy}); err != nil {`).line(`return ${partial}`).close();
   out.line("*m = out");
   out.line("return nil");
   out.close();
@@ -367,6 +369,7 @@ Properties excluded by visibility (accepted and discarded when decoding): ${[...
   out.close();
   out.line();
   emitDefaultGetters(g, d, N, out);
+  if (g.diagnosticMetadata) emitObjectInfo(g, d, out);
 }
 
 /** Property constraints plus type validation for a (possibly optional/nullable) field value. */
@@ -390,7 +393,7 @@ export function emitFieldChecks(g: GoModelGenerator, f: { type: GoType; optional
 
 // ---------------------------------------------------------------------------------- enums
 
-function emitEnum(d: Decl, out: Code): void {
+function emitEnum(g: GoModelGenerator, d: Decl, out: Code): void {
   const N = declRef(d.id);
   const base = d.enumBase!;
   const values = d.enumValues!;
@@ -436,7 +439,9 @@ function emitEnum(d: Decl, out: Code): void {
   out.raw(docComment("UnmarshalJSON implements json.Unmarshaler; undeclared values are rejected unless the enum is open."));
   out.open(`func (e *${N}) UnmarshalJSON(data []byte) error {`);
   out.line(`x, err := ${base.codec}.Decode(data)`);
-  out.open("if err != nil {").line("return err").close();
+  // Diagnostics: a value of another JSON type is described by the enum's members.
+  const members = g.diagnosticMetadata && !d.enumOpen && values.length ? values.map((v) => v.value) : undefined;
+  out.open("if err != nil {").line(members ? `return tsgo.WithDeclaredValues(err, ${goValues(members)}...)` : "return err").close();
   if (!d.enumOpen && base.num === "float64") {
     out.open(`if !tsgo.SameNumberText(strings.TrimSpace(string(data)), fmt.Sprint(x)) {`).line(`return &tsgo.DecodeError{Err: &tsgo.DecodeProblem{Kind: tsgo.ProblemEnum, Allowed: []any{${allowedList}}, Message: fmt.Sprintf("number %s differs from the declared enum value", data)}}`).close();
   }
@@ -527,7 +532,11 @@ function emitUnionCommon(g: GoModelGenerator, d: Decl, out: Code, extraVariants:
     if (!body.toString().trim()) return;
     checks.line(`case ${i + 1}:`);
     if (/\bval\b/.test(body.toString())) checks.line(`\tval := x.u.Value.(${vr.type.expr})`);
+    // Diagnostics: the violations found in the held variant belong to it.
+    const label = g.diagnosticMetadata ? d.labels?.[i] : undefined;
+    if (label !== undefined) checks.line("\tmark := v.Mark()");
     for (const l of body.toString().replace(/\n$/, "").split("\n")) checks.line("\t" + l);
+    if (label !== undefined) checks.line(`\tv.InVariant(mark, ${goString(vr.name)}, ${goString(label)})`);
   });
   checks.line("case 0:");
   checks.line(`\tv.Add("union", "no variant of ${N} is set")`);
@@ -585,7 +594,12 @@ function emitUnion(g: GoModelGenerator, d: Decl, out: Code): void {
     // Declared constants identify the intended variant in error reports (never in selection).
     const consts = v.type.decl?.kind === "model" ? (v.type.decl.fields ?? []).filter((f) => f.constant !== undefined && !f.never) : [];
     const constList = consts.length ? ` Consts: []tsgo.UnionConst{${consts.map((f) => `{Property: ${goString(f.json)}, Value: ${goString(f.constant!)}}`).join(", ")}},` : "";
-    out.open(`{Name: ${goString(v.name)}, Kinds: ${kinds},${constList} Try: func(b []byte) (func(), bool, error) {`);
+    let diag = "";
+    if (g.diagnosticMetadata) {
+      const types = jsonTypes(v.type);
+      diag = ` Label: ${goString(d.labels?.[variants.indexOf(v)] ?? v.name)},${types ? ` Types: ${goStrings(types)},` : ""}`;
+    }
+    out.open(`{Name: ${goString(v.name)},${diag} Kinds: ${kinds},${constList} Try: func(b []byte) (func(), bool, error) {`);
     out.line(`val, err := ${v.type.codec}.Decode(b)`);
     // The partially decoded variant is kept if this variant is the one reported.
     out.open("if err != nil {").line(`return nil, false, tsgo.WithPartial(err, New${N}${v.name}(val))`).close();
@@ -679,7 +693,9 @@ function emitDiscriminatedUnion(g: GoModelGenerator, d: Decl, out: Code): void {
 
   out.raw(docComment("UnmarshalJSON implements json.Unmarshaler using the discriminator."));
   out.open(`func (x *${N}) UnmarshalJSON(data []byte) error {`);
-  out.line(`tag, err := tsgo.ReadDiscriminator(data, ${goString(disc.property)})`);
+  out.line(g.diagnosticMetadata
+    ? `tag, err := tsgo.ReadDiscriminatorOf(data, ${[disc.property, ...variants.map((v) => v.tag!)].map(goString).join(", ")})`
+    : `tag, err := tsgo.ReadDiscriminator(data, ${goString(disc.property)})`);
   out.open("if err != nil {").line("return err").close();
   if (disc.envelope === "object") {
     out.line("r, err := tsgo.NewObjectReader(data)");
@@ -704,7 +720,8 @@ function emitDiscriminatedUnion(g: GoModelGenerator, d: Decl, out: Code): void {
     out.line("\tif err != nil {");
     // The variant is identified: its failures are attributed to it and its decoded part kept.
     const failure = disc.envelope === "object" ? `tsgo.WithPath(${goString(disc.envelopeProperty)}, err)` : "err";
-    out.line(`\t\treturn tsgo.WithPartial(tsgo.InTaggedVariant(${goString(v.name)}, ${failure}), ${N}{u: tsgo.UnionValue{Kind: ${i + 1}, Value: val}})`);
+    const tagged = g.diagnosticMetadata ? `tsgo.InLabeledTaggedVariant(${goString(v.name)}, ${goString(d.labels?.[i] ?? v.tag!)}, ${failure})` : `tsgo.InTaggedVariant(${goString(v.name)}, ${failure})`;
+    out.line(`\t\treturn tsgo.WithPartial(${tagged}, ${N}{u: tsgo.UnionValue{Kind: ${i + 1}, Value: val}})`);
     out.line("\t}");
     out.line(`\t*x = ${N}{u: tsgo.UnionValue{Kind: ${i + 1}, Value: val}}`);
     out.line("\treturn nil");
@@ -712,7 +729,8 @@ function emitDiscriminatedUnion(g: GoModelGenerator, d: Decl, out: Code): void {
   out.close();
   if (base) {
     out.line(`val, err := ${base.codec}.Decode(data)`);
-    out.open("if err != nil {").line(`return tsgo.WithPartial(tsgo.InTaggedVariant(${goString(d.fallback!.name)}, err), ${N}{u: tsgo.UnionValue{Kind: ${variants.length + 1}, Value: val}})`).close();
+    const fallback = g.diagnosticMetadata ? `tsgo.InLabeledTaggedVariant(${goString(d.fallback!.name)}, ${goString(d.labels?.[variants.length] ?? d.fallback!.name)}, err)` : `tsgo.InTaggedVariant(${goString(d.fallback!.name)}, err)`;
+    out.open("if err != nil {").line(`return tsgo.WithPartial(${fallback}, ${N}{u: tsgo.UnionValue{Kind: ${variants.length + 1}, Value: val}})`).close();
     out.line(`*x = ${N}{u: tsgo.UnionValue{Kind: ${variants.length + 1}, Value: val}}`);
     out.line("return nil");
   } else {

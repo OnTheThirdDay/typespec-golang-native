@@ -1300,7 +1300,7 @@ export class GoServerGenerator {
     }
     out.line("request.ApplyDefaults()");
     out.open("if failures.Failed() {").line("h.opts.RequestErrorHandler(w, r, failures.Err(request.ValidateWith))").line("return").close();
-    out.open("if err := request.Validate(); err != nil {").line("h.opts.RequestErrorHandler(w, r, tsgo.ValidationRequestError(err))").line("return").close();
+    out.open("if err := request.Validate(); err != nil {").line(`h.opts.RequestErrorHandler(w, r, ${this.g.diagnosticMetadata ? "failures.ValidationError(err)" : "tsgo.ValidationRequestError(err)"})`).line("return").close();
     out.open("handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {");
     out.line(`return h.ssi.${o.goName}(ctx, request.(${R}))`);
     out.close();
@@ -1573,9 +1573,11 @@ export class GoServerGenerator {
       }
       switch (k) {
         case "json":
+          // Diagnostics: the JSON the decoder receives is the default diagnostic source.
+          if (this.g.diagnosticMetadata) o2.line("failures.Source(data)");
           o2.line(`v, err := ${b.type.codec}.Decode(data)`);
           o2.line(assign("v")); // on failure, the part that decoded
-          o2.open("if err != nil {").line("return tsgo.DecodedBodyError(err)").close();
+          o2.open("if err != nil {").line(this.g.diagnosticMetadata ? "return failures.DecodedBodyError(err)" : "return tsgo.DecodedBodyError(err)").close();
           break;
         case "form": {
           // application/x-www-form-urlencoded: fields by (form) name, arrays as repeated keys.

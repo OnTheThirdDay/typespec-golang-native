@@ -102,6 +102,13 @@ export interface GoEmitterOptions {
    * default); false when no variant is set. Other shared properties are listed in the union's doc.
    */
   "union-accessors"?: boolean;
+  /**
+   * Diagnostic metadata in generated code for tsgo.Diagnose: object names and declared fields,
+   * union variant labels (@TypeSpecGo.label; by default discriminator values), declared values
+   * and bounds, and the JSON request body as the default diagnostic source. It changes no
+   * decoding, validation or response behavior. Off by default: generated code is unchanged.
+   */
+  diagnostics?: boolean;
 }
 
 const optionsSchema: JSONSchemaType<GoEmitterOptions> = {
@@ -131,6 +138,7 @@ const optionsSchema: JSONSchemaType<GoEmitterOptions> = {
     "ordered-records": { type: "boolean", nullable: true },
     "default-getters": { type: "boolean", nullable: true },
     "union-accessors": { type: "boolean", nullable: true },
+    diagnostics: { type: "boolean", nullable: true },
   },
   required: ["module"],
 };
@@ -190,12 +198,20 @@ export const $lib = createTypeSpecLibrary({
       severity: "error",
       messages: { default: paramMessage`Invalid emitter option: ${"reason"}` },
     },
+    "invalid-label": {
+      severity: "error",
+      messages: { default: paramMessage`Invalid diagnostic label: ${"reason"}` },
+    },
     "name-collision": {
       severity: "warning",
       messages: { default: paramMessage`Go name '${"name"}' is used by several declarations; '${"type"}' was renamed to '${"renamed"}'.` },
     },
   },
   emitter: { options: optionsSchema },
+  state: {
+    label: { description: "Diagnostic labels of union variants (@TypeSpecGo.label)" },
+    objectName: { description: "Diagnostic object names of models (@TypeSpecGo.objectName)" },
+  },
 } as const);
 
-export const { reportDiagnostic, createDiagnostic } = $lib;
+export const { reportDiagnostic, createDiagnostic, stateKeys: StateKeys } = $lib;

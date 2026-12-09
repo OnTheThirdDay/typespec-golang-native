@@ -15,6 +15,7 @@ import { XmlSupport } from "./xml.js";
 import { SHARED_FILE, assignFiles } from "./layout.js";
 import { CONTRACT, Fingerprints, applyMappings, inheritResponseNulls, loadMappings, matchingKey, representationOptions, runtimeHash, writeContract } from "./external.js";
 import { type EventLibs, SseSupport } from "./sse.js";
+import { computeLabels } from "./labels.js";
 
 export const MANIFEST = ".typespec-go-manifest.json";
 const RUNTIME_DIR = findRuntimeDir(dirname(fileURLToPath(import.meta.url)));
@@ -79,6 +80,7 @@ export async function generateGo(program: Program, options: GoEmitterOptions): P
     orderedRecords: !!options["ordered-records"],
     defaultGetters: !!options["default-getters"],
     unionAccessors: !!options["union-accessors"],
+    diagnostics: !!options.diagnostics,
   });
   let xmlLib: typeof import("@typespec/xml") | undefined;
   try {
@@ -128,6 +130,7 @@ export async function generateGo(program: Program, options: GoEmitterOptions): P
   }
   g.renameResponseMethodFields();
   checkInfiniteTypes(g);
+  computeLabels(g, g.decls, diagnostics);
   diagnostics.push(...g.diagnostics);
   if (diagnostics.some((d) => d.severity === "error")) return { files, diagnostics };
 
