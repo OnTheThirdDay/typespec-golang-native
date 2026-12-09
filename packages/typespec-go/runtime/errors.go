@@ -85,7 +85,7 @@ func FirstErrors(err error) error {
 			c.Err = result
 			result = &c
 		case *DecodeError:
-			result = withPrefix(e.Path, result)
+			result = withPrefix(pathPrefix{e.Path, e.segs}, result)
 		}
 	}
 	return result
@@ -130,6 +130,9 @@ type DecodeProblem struct {
 	Message          string
 	// Err is the underlying error of a text codec (errors.Is and errors.As find it).
 	Err error
+	// Declared describes the declared value at the failing position, for readable diagnostics
+	// (Diagnose); nil when unknown.
+	Declared *Declared
 }
 
 func (p *DecodeProblem) Error() string { return p.Message }

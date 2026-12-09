@@ -30,6 +30,9 @@ type DecodeError struct {
 	// Err is a *DecodeProblem (the machine-readable kind and metadata of the failure) for the
 	// failures found by the runtime and by generated code.
 
+	// segs are the typed segments of Path (see Segments).
+	segs []any
+
 	partialState
 }
 
@@ -42,33 +45,89 @@ func (e *DecodeError) Error() string {
 
 func (e *DecodeError) Unwrap() error { return e.Err }
 
-// WithPath prefixes the path of err (which may already be a *DecodeError) with segment.
+// Segments returns Path as typed segments (see Path) and whether they are known: they are
+// for errors built with WithPath and the runtime, not for a DecodeError whose Path an
+// application set directly.
+func (e *DecodeError) Segments() (Path, bool) {
+	if !typedPointer(e.Path, e.segs) {
+		return nil, false
+	}
+	return Path(e.segs), true
+}
+
+// typedPointer reports whether segs are the typed segments of the JSON Pointer p: one per token.
+func typedPointer(p string, segs []any) bool {
+	return len(segs) == strings.Count(p, "/")
+}
+
+// WithPath prefixes the path of err (which may already be a *DecodeError) with segment: an int
+// for an array or tuple index, a string for an object property name or record key.
 func WithPath(segment any, err error) error {
 	if err == nil {
 		return nil
 	}
-	return withPrefix("/"+escapePointer(fmt.Sprint(segment)), err)
+	return withPrefix(segmentPrefix(segment), err)
+}
+
+// pathPrefix is a JSON Pointer prefix and its typed segments (nil when they are unknown).
+type pathPrefix struct {
+	pointer string
+	segs    []any
+}
+
+func segmentPrefix(segment any) pathPrefix {
+	p := pathPrefix{pointer: "/" + escapePointer(fmt.Sprint(segment))}
+	if s, ok := typedSegment(segment); ok {
+		p.segs = []any{s}
+	}
+	return p
+}
+
+// typedSegment normalizes a path segment: integers are indices (int), strings keys.
+func typedSegment(segment any) (any, bool) {
+	switch s := segment.(type) {
+	case string:
+		return s, true
+	case int:
+		return s, true
+	case int64:
+		return int(s), true
+	case int32:
+		return int(s), true
+	case uint:
+		return int(s), true
+	}
+	return nil, false
+}
+
+// joinSegments concatenates two typed paths, or returns nil when either is unknown.
+func joinSegments(a string, as []any, b string, bs []any) []any {
+	if !typedPointer(a, as) || !typedPointer(b, bs) {
+		return nil
+	}
+	out := make([]any, 0, len(as)+len(bs))
+	return append(append(out, as...), bs...)
 }
 
 // withPrefix prefixes the JSON Pointer of err. A *DecodeError or *MultiError
 // is rewritten with the prefix (and its recorded failed positions); any other error, including
 // wrapped and joined trees, is enclosed in a *DecodeError at prefix, keeping all of it.
-func withPrefix(prefix string, err error) error {
-	if err == nil || prefix == "" {
+func withPrefix(prefix pathPrefix, err error) error {
+	if err == nil || prefix.pointer == "" {
 		return err
 	}
 	switch e := err.(type) {
 	case *MultiError:
 		return prefixMulti(prefix, e)
 	case *DecodeError:
-		return &DecodeError{Path: prefix + e.Path, Err: e.Err, Value: e.Value, partialState: e.prefixed(prefix)}
+		return &DecodeError{Path: prefix.pointer + e.Path, Err: e.Err, Value: e.Value, segs: joinSegments(prefix.pointer, prefix.segs, e.Path, e.segs), partialState: e.prefixed(prefix)}
 	}
-	return &DecodeError{Path: prefix, Err: err}
+	return &DecodeError{Path: prefix.pointer, Err: err, segs: prefix.segs}
 }
 
 // Keep native child paths available to errors.As for ordinary generated collections. A group
 // too large to copy receives a lazy prefix around the original tree, including its partial value.
-func prefixMulti(prefix string, root *MultiError) error {
+func prefixMulti(prefix pathPrefix, root *MultiError) error {
 	type pair struct{ src, dst *MultiError }
 	out := &MultiError{}
 	pending := []pair{{root, out}}
@@ -78,7 +137,7 @@ func prefixMulti(prefix string, root *MultiError) error {
 		src, dst := pending[i].src, pending[i].dst
 		pending = pending[:i]
 		if !w.step() || !w.charge(len(src.Errors)) {
-			return &DecodeError{Path: prefix, Err: root, partialState: partialState{value: root.value, partial: root.partial}}
+			return &DecodeError{Path: prefix.pointer, Err: root, segs: prefix.segs, partialState: partialState{value: root.value, partial: root.partial}}
 		}
 		dst.partialState = src.prefixed(prefix)
 		dst.Errors = make([]error, len(src.Errors))
@@ -248,9 +307,13 @@ func IntCodec[T intType]() Codec[T] {
 		Decode: func(data []byte) (T, error) {
 			n, err := parseJSONInteger(data)
 			if err != nil {
-				return 0, err
+				return 0, declaredTypes(err, "integer")
 			}
-			return intFromBig[T](n)
+			v, err := intFromBig[T](n)
+			if err != nil {
+				return v, declaredTypes(err, "integer")
+			}
+			return v, nil
 		},
 	}
 }
@@ -507,7 +570,7 @@ func NullableCodec[T any](inner Codec[T]) Codec[Nullable[T]] {
 			}
 			v, err := inner.Decode(data)
 			if err != nil {
-				return Value(v), err // the partial value
+				return Value(v), declareNullable(err) // the partial value
 			}
 			return Value(v), nil
 		},
@@ -541,7 +604,7 @@ func LiteralCodec[T comparable](base Codec[T], want T) Codec[T] {
 		Decode: func(data []byte) (T, error) {
 			v, err := base.Decode(data)
 			if err != nil {
-				return v, err
+				return v, WithDeclaredValues(err, want)
 			}
 			if v != want || !literalNumberMatches(want, string(data)) {
 				var zero T

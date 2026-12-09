@@ -21,6 +21,16 @@ type ValidationError struct {
 	Limit any   `json:"-"`
 	Value any   `json:"-"`
 	Err   error `json:"-"`
+	// Segments is Path as typed segments (see Path), recorded by the Validator; nil when unknown.
+	// Variants are the union variants the value was identified as, outermost first (recorded by
+	// generated union validation with the emitter option diagnostics).
+	Segments Path             `json:"-"`
+	Variants []VariantContext `json:"-"`
+}
+
+// typedPath returns the typed segments of e.Path, if they are known.
+func (e ValidationError) typedPath() ([]any, bool) {
+	return e.Segments, typedPointer(e.Path, e.Segments)
 }
 
 func (e ValidationError) Error() string {
@@ -66,6 +76,11 @@ type Validator struct {
 	prefix string
 	errs   *ValidationErrors
 	state  *decodedState
+	// parent and seg give the typed segments of prefix (computed only when a violation is
+	// recorded); typed: seg is an index or a key.
+	parent *Validator
+	seg    any
+	typed  bool
 }
 
 // NewValidator returns an empty validator for the root path.
@@ -81,7 +96,47 @@ func NewConstraintValidator() *Validator {
 
 // At returns a validator for a child path segment (property name or array index).
 func (v *Validator) At(segment any) *Validator {
-	return &Validator{prefix: v.prefix + "/" + escapePointer(fmt.Sprint(segment)), errs: v.errs, state: v.state}
+	s, typed := typedSegment(segment)
+	return &Validator{prefix: v.prefix + "/" + escapePointer(fmt.Sprint(segment)), errs: v.errs, state: v.state, parent: v, seg: s, typed: typed}
+}
+
+// Segments returns the typed segments of the validator's position (see Path), and whether
+// they are known: they are when every segment given to At was an index or a key.
+func (v *Validator) Segments() (Path, bool) {
+	n := 0
+	for x := v; x.parent != nil; x = x.parent {
+		if !x.typed {
+			return nil, false
+		}
+		n++
+	}
+	if strings.Count(v.prefix, "/") != n {
+		return nil, false
+	}
+	out := make(Path, n)
+	for x := v; x.parent != nil; x = x.parent {
+		n--
+		out[n] = x.seg
+	}
+	return out, true
+}
+
+// Mark returns the number of violations recorded so far, for InVariant.
+func (v *Validator) Mark() int { return len(*v.errs) }
+
+// InVariant records that the violations recorded since mark belong to the union variant held
+// by the value at v's position (generated union validation, emitter option diagnostics): the
+// variant is added in front of their Variants, so that they list the outermost union first.
+func (v *Validator) InVariant(mark int, variant, label string) {
+	es := *v.errs
+	if mark < 0 || mark >= len(es) {
+		return
+	}
+	path, _ := v.Segments()
+	ctx := VariantContext{Path: path, Variant: variant, Label: label}
+	for i := mark; i < len(es); i++ {
+		es[i].Variants = append([]VariantContext{ctx}, es[i].Variants...)
+	}
 }
 
 // Path returns the JSON Pointer of the validator's position.
@@ -96,6 +151,9 @@ func (v *Validator) RunExtensions() bool {
 func (v *Validator) record(e ValidationError) {
 	if v.state.skips(e.Path) {
 		return // the value did not decode: its zero value is not checked
+	}
+	if e.Segments == nil && e.Path == v.prefix {
+		e.Segments, _ = v.Segments()
 	}
 	*v.errs = append(*v.errs, e)
 }
@@ -137,17 +195,20 @@ func (v *Validator) AddErrorValue(constraint string, value any, err error) {
 // error of err, and each other problem as constraint "invalid" at its position.
 func (v *Validator) Merge(err error) {
 	var w errorWalk
+	base, _ := v.Segments()
 	w.run(err, treeVisitor{problem: func(p treeProblem) bool {
+		segs, _ := p.segments()
 		if e := p.validation; e != nil {
 			c := *e
 			c.Path = v.prefix + p.position()
+			c.Segments = joinSegments(v.prefix, base, p.position(), segs)
 			if c.Err == nil {
 				c.Err = p.cause()
 			}
 			v.record(c)
 		} else {
 			d := problemDetail(p)
-			v.record(ValidationError{Path: v.prefix + d.Path, Constraint: "invalid", Message: d.Message, Value: d.Value, Err: p.cause()})
+			v.record(ValidationError{Path: v.prefix + d.Path, Constraint: "invalid", Message: d.Message, Value: d.Value, Err: p.cause(), Segments: joinSegments(v.prefix, base, d.Path, segs)})
 		}
 		return true
 	}})

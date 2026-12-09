@@ -77,7 +77,12 @@ func ProbeJSONKind(data []byte) JSONKind {
 
 // UnionVariant is one candidate of an undiscriminated union, tried in declaration order.
 type UnionVariant struct {
-	Name  string
+	Name string
+	// Label is the variant's diagnostic label and Types the JSON types its values can take
+	// ("integer" for integer types), when the generated code carries them (emitter option
+	// diagnostics). They only affect diagnostics.
+	Label string
+	Types []string
 	Kinds []JSONKind // JSON kinds the variant can accept (nil = any)
 	// Consts are the variant's required constant (single-literal) properties. When no variant
 	// decodes a value, they identify the variants the value was meant for, whose failures alone
@@ -123,7 +128,7 @@ func DecodeUnion(data []byte, variants []UnionVariant) error {
 		switch {
 		case commit == nil:
 			// Kept as values: formatting happens only if the error is reported.
-			failed = append(failed, VariantError{Variant: v.Name, Err: err})
+			failed = append(failed, VariantError{Variant: v.Name, Label: v.Label, Err: err})
 			consts = append(consts, v.Consts)
 		case err != nil:
 			if invalid == nil {
@@ -145,9 +150,35 @@ func DecodeUnion(data []byte, variants []UnionVariant) error {
 		return nil
 	}
 	if len(failed) == 0 {
-		return &DecodeError{Err: &DecodeProblem{Kind: ProblemUnion, Got: kind.String(), Message: fmt.Sprintf("no union variant accepts a JSON %s", kind)}}
+		return &DecodeError{Err: &DecodeProblem{Kind: ProblemUnion, Got: kind.String(), Message: fmt.Sprintf("no union variant accepts a JSON %s", kind), Declared: unionDeclared(variants)}}
 	}
 	return unionFailure(data, kind, failed, consts)
+}
+
+// unionDeclared summarizes the JSON types of a union's variants (nil when a variant can take any
+// JSON value), for "no variant accepts" problems.
+func unionDeclared(variants []UnionVariant) *Declared {
+	var types []string
+	add := func(t string) {
+		if !slices.Contains(types, t) {
+			types = append(types, t)
+		}
+	}
+	for _, v := range variants {
+		switch {
+		case len(v.Types) > 0:
+			for _, t := range v.Types {
+				add(t)
+			}
+		case v.Kinds == nil:
+			return nil
+		default:
+			for _, k := range v.Kinds {
+				add(k.String())
+			}
+		}
+	}
+	return &Declared{Types: types}
 }
 
 // DecodeOneOfUnion decodes an undiscriminated union declared with OpenAPI's @oneOf: the value
@@ -169,7 +200,7 @@ func DecodeOneOfUnion(data []byte, variants []UnionVariant) error {
 		commit, _, err := v.Try(data)
 		switch {
 		case commit == nil:
-			failed = append(failed, VariantError{Variant: v.Name, Err: err})
+			failed = append(failed, VariantError{Variant: v.Name, Label: v.Label, Err: err})
 			consts = append(consts, v.Consts)
 		case err != nil:
 			if invalid == nil {
@@ -192,7 +223,7 @@ func DecodeOneOfUnion(data []byte, variants []UnionVariant) error {
 		invalid()
 		return nil
 	case len(failed) == 0:
-		return &DecodeError{Err: &DecodeProblem{Kind: ProblemUnion, Got: kind.String(), Message: fmt.Sprintf("no union variant accepts a JSON %s", kind)}}
+		return &DecodeError{Err: &DecodeProblem{Kind: ProblemUnion, Got: kind.String(), Message: fmt.Sprintf("no union variant accepts a JSON %s", kind), Declared: unionDeclared(variants)}}
 	}
 	return unionFailure(data, kind, failed, consts)
 }
@@ -213,7 +244,7 @@ func unionFailure(data []byte, kind JSONKind, failed []VariantError, consts [][]
 				// A variant whose constants include those of every other matching variant is the
 				// one identified (`type: "item"; version: 2` over `type: "item"`).
 				if i, ok := mostSpecific(matching, consts); ok {
-					return InVariant(failed[i].Variant, failed[i].Err)
+					return attribute(failed[i].Variant, failed[i].Label, failed[i].Err, false)
 				}
 				candidates = pick(failed, matching)
 			} else if p, values, closest, ok := mismatchedConst(r.fields, consts); ok {
@@ -228,7 +259,7 @@ func unionFailure(data []byte, kind JSONKind, failed []VariantError, consts [][]
 		}
 	}
 	if len(candidates) == 1 {
-		return InVariant(candidates[0].Variant, candidates[0].Err)
+		return attribute(candidates[0].Variant, candidates[0].Label, candidates[0].Err, false)
 	}
 	return &DecodeError{Err: &UnionError{Kind: kind, Variants: candidates}}
 }
@@ -346,29 +377,40 @@ func mismatchIn(fields map[string]json.RawMessage, consts [][]UnionConst, group 
 // failure (all of a *MultiError) keeps its path and is wrapped in a *VariantError; the failed
 // positions and the partially decoded value are kept.
 func InVariant(variant string, err error) error {
-	return attribute(variant, err, false)
+	return attribute(variant, "", err, false)
+}
+
+// InLabeledVariant is InVariant with the variant's diagnostic label (emitter option diagnostics).
+func InLabeledVariant(variant, label string, err error) error {
+	return attribute(variant, label, err, false)
 }
 
 // InTaggedVariant is InVariant for the variant selected by a discriminator: messages are left
 // unchanged (the discriminator names the variant).
 func InTaggedVariant(variant string, err error) error {
-	return attribute(variant, err, true)
+	return attribute(variant, "", err, true)
 }
 
-func attribute(variant string, err error, quiet bool) error {
+// InLabeledTaggedVariant is InTaggedVariant with the variant's diagnostic label (by default its
+// discriminator value; emitter option diagnostics).
+func InLabeledTaggedVariant(variant, label string, err error) error {
+	return attribute(variant, label, err, true)
+}
+
+func attribute(variant, label string, err error, quiet bool) error {
 	switch e := err.(type) {
 	case nil:
 		return nil
 	case *MultiError:
 		out := make([]error, len(e.Errors))
 		for i, x := range e.Errors {
-			out[i] = attribute(variant, x, quiet)
+			out[i] = attribute(variant, label, x, quiet)
 		}
 		return &MultiError{Errors: out, partialState: e.partialState}
 	case *DecodeError:
-		return &DecodeError{Path: e.Path, Err: &VariantError{Variant: variant, Err: e.Err, at: e.Path, quiet: quiet}, Value: e.Value, partialState: e.partialState}
+		return &DecodeError{Path: e.Path, Err: &VariantError{Variant: variant, Label: label, Err: e.Err, at: e.Path, atSegs: e.segs, quiet: quiet}, Value: e.Value, segs: e.segs, partialState: e.partialState}
 	}
-	return &DecodeError{Err: &VariantError{Variant: variant, Err: err, quiet: quiet}}
+	return &DecodeError{Err: &VariantError{Variant: variant, Label: label, Err: err, quiet: quiet}}
 }
 
 func constsMatch(fields map[string]json.RawMessage, cs []UnionConst) bool {
@@ -388,8 +430,12 @@ type VariantError struct {
 	// the union value; when a single variant is reported, the enclosing *DecodeError has the path.
 	Err error
 
-	at    string // path of the failure relative to the union value (Details)
-	quiet bool   // the message is Err's (discriminated unions)
+	// Label is the variant's diagnostic label ("" when the generated code carries none).
+	Label string
+
+	at     string // path of the failure relative to the union value (Details)
+	atSegs []any  // typed segments of at
+	quiet  bool   // the message is Err's (discriminated unions)
 }
 
 func (e *VariantError) Error() string {
@@ -522,6 +568,36 @@ var ErrUnsetUnion = errors.New("union value has no variant set")
 
 // ReadDiscriminator returns the string value of the discriminator property of a JSON object.
 func ReadDiscriminator(data []byte, property string) (string, error) {
+	return ReadDiscriminatorOf(data, property)
+}
+
+// ReadDiscriminatorOf is ReadDiscriminator recording the declared discriminator values in the
+// problem of a missing or non-string discriminator, for readable diagnostics (generated code,
+// emitter option diagnostics).
+func ReadDiscriminatorOf(data []byte, property string, allowed ...string) (string, error) {
+	tag, err := readDiscriminator(data, property)
+	if err != nil && len(allowed) > 0 {
+		values := make([]any, len(allowed))
+		for i, a := range allowed {
+			values[i] = a
+		}
+		err = withPrefixedDeclared(err, property, values)
+	}
+	return tag, err
+}
+
+// withPrefixedDeclared records declared values on the problem at /property of err.
+func withPrefixedDeclared(err error, property string, values []any) error {
+	de, ok := err.(*DecodeError)
+	if !ok || de.Path != "/"+escapePointer(property) {
+		return err
+	}
+	inner := *de
+	inner.Path, inner.segs = "", nil
+	return WithPath(property, WithDeclaredValues(&inner, values...))
+}
+
+func readDiscriminator(data []byte, property string) (string, error) {
 	r, err := NewObjectReader(data)
 	if err != nil {
 		return "", err

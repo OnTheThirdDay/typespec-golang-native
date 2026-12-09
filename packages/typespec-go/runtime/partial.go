@@ -21,15 +21,25 @@ type partialState struct {
 	// value is the partially decoded value of a generated type (WithPartial).
 	value   any
 	partial bool
+	// objects describe the generated models the failure is in (WithPartialObject), at positions
+	// relative like failed.
+	objects []objectRef
 }
 
-func (s partialState) prefixed(prefix string) partialState {
+func (s partialState) prefixed(prefix pathPrefix) partialState {
 	if s.failed != nil {
 		out := make([]string, len(s.failed))
 		for i, f := range s.failed {
-			out[i] = prefix + f
+			out[i] = prefix.pointer + f
 		}
 		s.failed = out
+	}
+	if s.objects != nil {
+		out := make([]objectRef, len(s.objects))
+		for i, o := range s.objects {
+			out[i] = objectRef{prefix.pointer + o.pointer, joinSegments(prefix.pointer, prefix.segs, o.pointer, o.segs), o.info}
+		}
+		s.objects = out
 	}
 	return s
 }
@@ -40,14 +50,22 @@ func withState(err error, s partialState) error {
 	switch e := err.(type) {
 	case *DecodeError:
 		c := *e
-		c.partialState = s
+		c.partialState = s.keepObjects(e.objects)
 		return &c
 	case *MultiError:
 		c := *e
-		c.partialState = s
+		c.partialState = s.keepObjects(e.objects)
 		return &c
 	}
 	return &DecodeError{Err: err, partialState: s}
+}
+
+// keepObjects adds the object descriptions an error already carries (diagnostics).
+func (s partialState) keepObjects(existing []objectRef) partialState {
+	if len(existing) > 0 {
+		s.objects = append(slices.Clone(existing), s.objects...)
+	}
+	return s
 }
 
 // WithPartial attaches the partially decoded value of a generated type to its decoding failure
@@ -58,6 +76,15 @@ func WithPartial(err error, value any) error {
 		return nil
 	}
 	return withState(err, partialState{failed: FailedPaths(err), value: value, partial: true})
+}
+
+// WithPartialObject is WithPartial for a generated model described by info (emitter option
+// diagnostics): Diagnose names the object and lists its fields in its problems.
+func WithPartialObject(err error, value any, info *ObjectInfo) error {
+	if err == nil {
+		return nil
+	}
+	return withState(err, partialState{failed: FailedPaths(err), value: value, partial: true, objects: []objectRef{{info: info}}})
 }
 
 // wholeFailure marks err as the failure of the whole value: none of its parts decoded.
@@ -166,6 +193,26 @@ func (s *decodedState) skips(p string) bool {
 type RequestFailures struct {
 	errs   []error
 	failed []string
+	body   []byte // the JSON request body, for diagnostics (Source)
+}
+
+// Source records the JSON request body that the body decoder receives (generated handlers,
+// emitter option diagnostics): request errors created through f carry it as the default
+// diagnostic source (Diagnose). It is only referenced, never copied or parsed here.
+func (f *RequestFailures) Source(body []byte) {
+	f.body = body
+}
+
+// DecodedBodyError is tsgo.DecodedBodyError carrying the body recorded by Source.
+func (f *RequestFailures) DecodedBodyError(err error) error {
+	re := wrapBodyError(err, true)
+	re.source = f.body
+	return re
+}
+
+// ValidationError is ValidationRequestError carrying the body recorded by Source.
+func (f *RequestFailures) ValidationError(err error) error {
+	return &RequestError{Kind: ErrValidation, Err: err, source: f.body}
 }
 
 // Skip excludes a request position from validation when its containing transport input failed.
@@ -210,7 +257,7 @@ func (f *RequestFailures) Err(validate func(v *Validator)) error {
 		v := newDecodedValidator(f.failed, "")
 		validate(v)
 		if verr := v.Err(); verr != nil {
-			errs = append(errs, ValidationRequestError(verr))
+			errs = append(errs, f.ValidationError(verr))
 		}
 	}
 	return joinErrors(errs)

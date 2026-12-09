@@ -190,7 +190,8 @@ type RequestError struct {
 	Name     string // parameter name (wire name) when applicable
 	Err      error
 
-	decoded bool // the body kept the part that decoded (DecodedBodyError)
+	decoded bool   // the body kept the part that decoded (DecodedBodyError)
+	source  []byte // the JSON body the decoder received (RequestFailures.Source), for Diagnose
 }
 
 func (e *RequestError) Error() string {
@@ -307,6 +308,10 @@ type Problem struct {
 	Errors []ValidationError `json:"errors,omitempty"`
 	// Details lists the problems as data (DetailedRequestErrorHandler).
 	Details []ErrorDetail `json:"details,omitempty"`
+	// Diagnostics lists the readable problems (DiagnosticRequestErrorHandler); Incomplete: the
+	// failure could not be enumerated completely.
+	Diagnostics []DiagnosticText `json:"diagnostics,omitempty"`
+	Incomplete  bool             `json:"incomplete,omitempty"`
 }
 
 // WriteProblem writes an application/problem+json response.
@@ -431,6 +436,15 @@ func (w *errorWalk) requestStatus(err error, report func(treeProblem) bool) int 
 }
 
 func writeRequestProblem(w http.ResponseWriter, err error, maxDetails int) {
+	writeRequestProblemDetails(w, err, maxDetails, nil)
+}
+
+// writeRequestProblemWith writes the problem of DefaultRequestErrorHandler, completed by extend.
+func writeRequestProblemWith(w http.ResponseWriter, err error, extend func(*Problem)) {
+	writeRequestProblemDetails(w, err, 0, extend)
+}
+
+func writeRequestProblemDetails(w http.ResponseWriter, err error, maxDetails int, extend func(*Problem)) {
 	p := Problem{Type: "about:blank", Status: http.StatusBadRequest}
 	var walk errorWalk
 	status := walk.requestStatus(err, func(f treeProblem) bool {
@@ -460,6 +474,9 @@ func writeRequestProblem(w http.ResponseWriter, err error, maxDetails int) {
 		p.Detail = ErrErrorTreeLimit.Error()
 	} else if err != nil {
 		p.Detail = err.Error()
+	}
+	if extend != nil {
+		extend(&p)
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(p.Status)

@@ -72,7 +72,7 @@ func (n *XMLNode) Child(name XMLName) (*XMLNode, error) {
 	case 1:
 		return cs[0], nil
 	}
-	return nil, &DecodeError{Path: "/" + name.Local, Err: errors.New("element must not be repeated")}
+	return nil, WithPath(name.Local, errors.New("element must not be repeated"))
 }
 
 // Attr returns an attribute value.

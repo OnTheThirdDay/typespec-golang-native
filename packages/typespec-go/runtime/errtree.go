@@ -32,6 +32,27 @@ type treeContext struct {
 	unions    []UnionChoice
 	value     json.RawMessage
 	valuePath string
+	// Diagnostic metadata (Diagnose): typed segments of path (unknown when they do not match it),
+	// the identified union variants with labels and typed positions, and the described objects.
+	segs     []any
+	variants []VariantContext
+	objects  []objectRef
+}
+
+// objectRef is a generated model described for diagnostics, at a position of the tree.
+type objectRef struct {
+	pointer string
+	segs    []any
+	info    *ObjectInfo
+}
+
+// enter descends below e's path and records its described object (before its own path).
+func (ctx *treeContext) enter(path string, segs []any, s partialState) {
+	for _, o := range s.objects {
+		ctx.objects = append(ctx.objects, objectRef{ctx.path + o.pointer, joinSegments(ctx.path, ctx.segs, o.pointer, o.segs), o.info})
+	}
+	ctx.segs = joinSegments(ctx.path, ctx.segs, path, segs)
+	ctx.path += path
 }
 
 func (ctx *treeContext) wrap(err error) {
@@ -61,6 +82,25 @@ func (p treeProblem) position() string {
 	return p.path
 }
 
+// segments returns the typed segments of position(), if they are known.
+func (p treeProblem) segments() ([]any, bool) {
+	segs := p.segs
+	if !typedPointer(p.path, segs) {
+		return nil, false
+	}
+	if p.validation != nil {
+		vs, ok := p.validation.typedPath()
+		if !ok {
+			return nil, false
+		}
+		segs = joinSegments(p.path, segs, p.validation.Path, vs)
+	}
+	if segs == nil {
+		segs = []any{}
+	}
+	return segs, true
+}
+
 func (p treeProblem) source() error {
 	if p.wrapper != nil {
 		return p.wrapper
@@ -85,6 +125,8 @@ type errorWalk struct {
 	work, views int
 	limited     bool
 	first       *RequestError // first concrete or opaque request classification reached
+	source      []byte        // first request body recorded for diagnostics (Diagnose)
+	sourced     bool
 }
 
 func (w *errorWalk) step() bool { return w.charge(1) }
@@ -110,6 +152,9 @@ func (w *errorWalk) queryAdapter() bool {
 func (w *errorWalk) enterRequest(ctx *treeContext, re *RequestError) {
 	if w.first == nil {
 		w.first = re
+	}
+	if re.source != nil && !w.sourced {
+		w.source, w.sourced = re.source, true
 	}
 	if ctx.request == nil {
 		ctx.decoded = re.decoded
@@ -224,12 +269,13 @@ func (w *errorWalk) branch(err error, ctx treeContext, v treeVisitor) (treeFrame
 			if v.recorded != nil && e.failed != nil {
 				return done, v.recorded(ctx, e.failed, e)
 			}
+			ctx.enter("", nil, e.partialState)
 			return ctx.group(e.Errors), true
 		case *DecodeError:
 			if v.recorded != nil && e.failed != nil {
 				return done, v.recorded(ctx, e.failed, e)
 			}
-			ctx.path += e.Path
+			ctx.enter(e.Path, e.segs, e.partialState)
 			if e.Value != nil {
 				ctx.value, ctx.valuePath = e.Value, ctx.path
 			}
@@ -238,7 +284,13 @@ func (w *errorWalk) branch(err error, ctx treeContext, v treeVisitor) (treeFrame
 				continue
 			}
 		case *VariantError:
-			ctx.unions = append(ctx.unions, UnionChoice{Path: strings.TrimSuffix(ctx.path, e.at), Variant: e.Variant})
+			union := strings.TrimSuffix(ctx.path, e.at)
+			ctx.unions = append(ctx.unions, UnionChoice{Path: union, Variant: e.Variant})
+			var segs Path
+			if typedPointer(ctx.path, ctx.segs) && typedPointer(e.at, e.atSegs) {
+				segs = Path(ctx.segs[:len(ctx.segs)-len(e.atSegs)])
+			}
+			ctx.variants = append(ctx.variants, VariantContext{Path: segs, Variant: e.Variant, Label: e.Label})
 			if e.Err != nil {
 				err = e.Err
 				continue

@@ -668,7 +668,7 @@ var IntegerCodec = Codec[Integer]{
 	Decode: func(data []byte) (Integer, error) {
 		n, err := parseJSONInteger(data)
 		if err != nil {
-			return Integer{}, err
+			return Integer{}, declaredTypes(err, "integer")
 		}
 		return Integer{v: n}, nil
 	},
