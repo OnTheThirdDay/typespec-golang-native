@@ -29,6 +29,9 @@ func (benchServer) Library(context.Context, LibraryRequestObject) (LibraryRespon
 func (benchServer) Search(context.Context, SearchRequestObject) (SearchResponseObject, error) {
 	return Search204Response{}, nil
 }
+func (benchServer) PutShelf(context.Context, PutShelfRequestObject) (PutShelfResponseObject, error) {
+	return PutShelf204Response{}, nil
+}
 
 const (
 	benchValid   = `{"items":[{"kind":"book","quantity":5,"format":"paper"},{"kind":"gift","message":"hi"}],"priority":3}`

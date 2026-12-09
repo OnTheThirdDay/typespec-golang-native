@@ -37,6 +37,11 @@ func (s *server) Search(context.Context, SearchRequestObject) (SearchResponseObj
 	return Search204Response{}, nil
 }
 
+func (s *server) PutShelf(context.Context, PutShelfRequestObject) (PutShelfResponseObject, error) {
+	s.called = true
+	return PutShelf204Response{}, nil
+}
+
 var exposed = tsgo.DiagnosticOptions{ExposeValues: true}
 
 // request builds a request; a body is sent as JSON.

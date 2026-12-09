@@ -181,3 +181,10 @@ func TestParameters(t *testing.T) {
 		t.Fatalf("value %+v", v)
 	}
 }
+
+func TestVisibilityProjection(t *testing.T) {
+	// The read-only id is not a field of the request representation.
+	check(t, "/shelves", `{"widget":{"id":"w1","name":"a"}}`,
+		`widget.id: is not a field of Widget (fields: name), got "id"`,
+	)
+}

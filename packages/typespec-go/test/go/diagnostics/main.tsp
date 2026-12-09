@@ -126,3 +126,15 @@ model Owner {
 
 // Parameters.
 @route("/search") @get op search(@query @minValue(1) limit: int32, @header("x-tag") tag?: "a" | "b"): void;
+
+// Visibility: the request representation of Widget has no read-only id.
+model Widget {
+  @visibility(Lifecycle.Read) id: string;
+  name: string;
+}
+
+model Shelf {
+  widget: Widget;
+}
+
+@route("/shelves") @post op putShelf(@body shelf: Shelf): void;
