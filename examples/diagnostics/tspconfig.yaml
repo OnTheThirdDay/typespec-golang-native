@@ -1,0 +1,10 @@
+emit:
+  - "@onthethirdday/typespec-go"
+options:
+  "@onthethirdday/typespec-go":
+    module: example.com/orders/api
+    emitter-output-dir: "{project-root}/api"
+    # Diagnostic metadata (labels, object names and field lists) and the JSON body as the
+    # default diagnostic source.
+    diagnostics: true
+    unknown-properties: reject

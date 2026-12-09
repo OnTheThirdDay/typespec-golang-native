@@ -35,6 +35,12 @@ describe("examples", () => {
   });
 
   // Contracts of typespec-axum-emitter (see each example's README.md for the source).
+  it("diagnostics generates, builds and passes its tests", async () => {
+    const example = join(examples, "diagnostics");
+    await generate(example);
+    goTest(example);
+  });
+
   it.each(["petstore", "pokeapi"])("%s generates, builds and passes its tests", async (name) => {
     const example = join(examples, name);
     await generate(example);
