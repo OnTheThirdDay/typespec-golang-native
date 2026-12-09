@@ -341,7 +341,7 @@ func TestIdentificationAcrossPackages(t *testing.T) {
       @TypeSpecGo.objectName("stop command") model StopCmd { action: "stop"; reason: string; }
       model StartCmd { action: "start"; at: int64; }
     }`;
-    const diag = { diagnostics: true, "unknown-properties": "reject" };
+    const diag = { diagnostics: true, "unknown-properties": "reject" } as const;
     const sharedDiag = await generateGoPackage({ "main.tsp": `import "@onthethirdday/typespec-go"; ${lib}` }, "ext-diag-shared", { module: "example.com/shared", "export-contract": true, ...diag });
     expect(sharedDiag.diagnostics.map(d => d.message)).toEqual([]);
     expect(JSON.parse(readFileSync(join(sharedDiag.dir, "typespec-go-contract.json"), "utf8")).options).toMatchObject({ diagnostics: "true" });

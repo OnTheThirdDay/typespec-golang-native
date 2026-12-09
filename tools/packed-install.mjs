@@ -87,6 +87,22 @@ func TestPackedUnionIdentification(t *testing.T) {
         "--option", `${name}.emit-go-mod=true`, "--option", `${name}.file-layout=per-source-file`], { cwd, stdio: "pipe" });
       assert(!existsSync(join(out, "models.go")) && existsSync(join(out, "models.main.go")));
       execFileSync("go", ["test", "-count=1", "./..."], { cwd: out, env: { ...process.env, GOWORK: "off" }, stdio: "inherit" });
+      // Diagnostics from the installed package: labels and readable messages.
+      execFileSync(process.execPath, [join(cwd, "node_modules/@typespec/compiler/cmd/tsp.js"), "compile", "main.tsp", "--emit", name, "--option", `${name}.module=example.com/packed`,
+        "--option", `${name}.emit-go-mod=true`, "--option", `${name}.diagnostics=true`], { cwd, stdio: "pipe" });
+      writeFileSync(join(out, "diagnostics_test.go"), `package packed
+import ("encoding/json"; "slices"; "testing"; "example.com/packed/tsgo")
+func TestPackedDiagnostics(t *testing.T) {
+  data := []byte("{\\"type\\":\\"entry\\",\\"version\\":2,\\"name\\":1,\\"count\\":\\"x\\"}")
+  var e Entry
+  opts := tsgo.DiagnosticOptions{ExposeValues: true, Source: tsgo.JSONSource(data)}
+  var got []string
+  for _, d := range tsgo.Diagnose(json.Unmarshal(data, &e), opts).Problems() { got = append(got, d.Format(opts)) }
+  want := []string{"name (v2): must be a string, got 1", "count (v2): must be an integer, got \\"x\\""}
+  if !slices.Equal(got, want) { t.Fatalf("%q", got) }
+}
+`);
+      execFileSync("go", ["test", "-count=1", "-run", "Diagnostics", "./..."], { cwd: out, env: { ...process.env, GOWORK: "off" }, stdio: "inherit" });
     } else {
       assert(existsSync(join(cwd, "node_modules", name, "LICENSE.apache")));
       const schema = JSON.parse(before[0]);
