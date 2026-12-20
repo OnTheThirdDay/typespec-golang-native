@@ -27,6 +27,23 @@ jobs:
       - run: node tools/go-race.mjs
       - run: npm run test:packed
       - run: git diff --exit-code
+  # Proofs of the verified emitter core (packages/typespec-go/verified), and that the committed
+  # compiled core is their current translation.
+  proofs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/cache@v4
+        with:
+          path: .tools/z3
+          key: z3-4.12.1-${{ runner.os }}-${{ runner.arch }}
+      - run: node tools/dafny/dafny.mjs check
   # Large real-world contracts (GitHub REST, OpenAI), downloaded at a pinned commit.
   real-world:
     runs-on: ubuntu-latest
