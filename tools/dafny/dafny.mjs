@@ -3,13 +3,16 @@
 //   node tools/dafny/dafny.mjs verify   check the proofs
 //   node tools/dafny/dafny.mjs build    check the proofs, then regenerate the compiled core
 //   node tools/dafny/dafny.mjs check    check the proofs, and fail if the compiled core is stale
+//   node tools/dafny/dafny.mjs mutants  plant each bug of mutants.json, and fail if a proof still
+//                                       passes (the proofs then say less than they should);
+//                                       mutants <text> plants only those whose name has the text
 //
 // Dafny is a repo-local .NET tool (dotnet-tools.json, restored here). The Z3 solver it needs is
 // downloaded once into .tools/ (checksum-pinned). The compiled core is committed, so building
 // and testing the emitter needs neither .NET nor Dafny.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,6 +78,49 @@ function verify() {
   dafny(["verify", project]);
 }
 
+async function mutants(only = "") {
+  const list = JSON.parse(readFileSync(join(root, "tools/dafny/mutants.json"), "utf8")).filter((m) => `${m.file}: ${m.name}`.includes(only));
+  if (!list.length) throw new Error(`no planted bug is named "${only}"`);
+  run("dotnet", ["tool", "restore"], { capture: true });
+  const z3 = z3Path();
+  const missed = [];
+  const test = async (m) => {
+    const dir = mkdtempSync(join(tmpdir(), "dafny-mutant-"));
+    try {
+      cpSync(dirname(project), dir, { recursive: true });
+      const file = join(dir, m.file);
+      const source = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+      if (source.split(m.old).length !== 2) throw new Error(`mutant "${m.name}": its text must occur once in ${m.file}`);
+      writeFileSync(file, source.replace(m.old, () => m.new));
+      const args = ["dafny", "verify", join(dir, "dfyconfig.toml"), "--filter-position", m.file, "--solver-path", z3];
+      const { code, output } = await new Promise((done, fail) => {
+        const p = spawn("dotnet", args, { cwd: root });
+        let output = "";
+        p.stdout.on("data", (d) => (output += d));
+        p.stderr.on("data", (d) => (output += d));
+        p.on("error", fail);
+        p.on("close", (code) => done({ code, output }));
+      });
+      const errors = Number(/finished with \d+ verified, (\d+) error/.exec(output)?.[1] ?? NaN);
+      // A mutant must fail a proof: one that does not compile, or only times out, shows nothing.
+      const caught = code !== 0 && errors > 0;
+      console.log(`${caught ? "caught" : "MISSED"} ${m.file}: ${m.name} (${errors} errors)`);
+      if (caught) return;
+      missed.push(m.name);
+      if (code !== 0) console.log(output);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const queue = [...list];
+  const worker = async () => {
+    for (let m = queue.shift(); m; m = queue.shift()) await test(m);
+  };
+  await Promise.all([worker(), worker()]); // Dafny itself runs a solver per core
+  if (missed.length) throw new Error(`no proof fails for these planted bugs: ${missed.join("; ")}`);
+  console.log(`all ${list.length} planted bugs are caught`);
+}
+
 // Dafny writes a CommonJS-style script; the emitter is an ES module package.
 function compile() {
   const out = mkdtempSync(join(tmpdir(), "dafny-core-"));
@@ -92,7 +138,7 @@ function compile() {
       js.trimEnd(),
       "",
       "// The compiled modules, for src/verified/*.ts.",
-      "const dafny: any = { _dafny, Spec, GoModel, Lower, Merge };",
+      "const dafny: any = { _dafny, Spec, GoModel, Lower, Merge, RouteSpec, Routes, ValidateSpec, Validate };",
       "export default dafny;",
       "",
     ].join("\n");
@@ -118,8 +164,10 @@ try {
       throw new Error(`${generated} is out of date: run node tools/dafny/dafny.mjs build`);
     }
     console.log("compiled core is up to date");
+  } else if (cmd === "mutants") {
+    await mutants(process.argv[3]);
   } else {
-    console.error("usage: node tools/dafny/dafny.mjs verify|build|check");
+    console.error("usage: node tools/dafny/dafny.mjs verify|build|check|mutants");
     process.exit(2);
   }
 } catch (e) {

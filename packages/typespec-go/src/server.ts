@@ -21,7 +21,9 @@ import {
   resolveRequestVisibility,
 } from "@typespec/http";
 import { defaultJSON } from "./values.js";
-import { emitFieldChecks, emitValidateMethods } from "./declgen.js";
+import { emitValidateMethods } from "./declgen.js";
+import { UNCHECKED, constrained, openCheck, printMember, printStmts } from "./validation.js";
+import { type PatternSegment, patternOf, planRoutes, type TemplateSegment } from "./verified/routes.js";
 import { Code, docComment, goRawString, goString } from "./gowriter.js";
 import { createDiagnostic } from "./lib.js";
 import { type Constraints, type Decl, type Field, type GoModelGenerator, type GoType, arrayType, hasConstraints, isClosedModel, safeName } from "./model.js";
@@ -118,7 +120,9 @@ interface ResponseVariant {
 }
 
 interface RouteInfo {
-  /** ServeMux pattern (without method). */
+  /** Segments of the path, as the verified route planner sees them. */
+  template: TemplateSegment[];
+  /** ServeMux pattern (without method) matching every path of the template. */
   mux: string;
   /** Route needs template matching beyond ServeMux wildcards. */
   complex: boolean;
@@ -128,16 +132,19 @@ interface RouteInfo {
   expansions: Map<string, { op: string; explode: boolean; group: number }>;
   /** Literal query parameters written in the route (`?fixed=true`). */
   literalQuery: [string, string][];
-  /** Number of literal characters (specificity for dispatch ordering). */
-  literalLength: number;
+}
+
+/** A registered ServeMux pattern and the operations its handler tries, in order. */
+interface RouteGroup {
+  pattern: string;
+  ops: OpModel[];
+  dispatch: boolean;
 }
 
 interface OpModel {
   op: HttpOperation;
   goName: string;
   id: string;
-  pattern: string;
-  segments: string[];
   route: RouteInfo;
   /** Literal Accept header (content negotiation between @sharedRoute operations). */
   acceptLiteral?: string;
@@ -223,8 +230,6 @@ export class GoServerGenerator {
       op,
       goName,
       id,
-      pattern: `${op.verb.toUpperCase()} ${route.mux}`,
-      segments: route.mux.split("/").slice(1),
       route,
       params: [],
       variants: [],
@@ -246,11 +251,24 @@ export class GoServerGenerator {
     return model;
   }
 
+  /** Literal path segments as written in the routes, by their unescaped text. */
+  private readonly literalSegments = new Map<string, string>();
+
+  /** The text of a ServeMux pattern, without the method. */
+  private muxPath(pattern: PatternSegment[]): string {
+    let n = 0;
+    const segs = pattern.map((s, i) => {
+      if (s.kind === "variable") return `{p${n++}}`;
+      if (s.kind === "rest") return `{p${n++}...}`;
+      return s.text === "" && i === pattern.length - 1 ? "{$}" : this.literalSegments.get(s.text) ?? s.text;
+    });
+    return "/" + segs.join("/");
+  }
+
   /**
    * Parses the operation's RFC 6570 URI template. Routes whose expressions are whole-segment
-   * simple variables (and a final reserved `{+x}`) map to ServeMux wildcards directly; all others
-   * register their literal prefix with a `{tail...}` wildcard and are matched by a compiled
-   * template regex in a generated dispatcher.
+   * simple variables (and a final reserved `{+x}`) are matched as ServeMux patterns; all others
+   * by a compiled template regex.
    */
   private route(op: HttpOperation): RouteInfo {
     const tpl = op.uriTemplate.startsWith("/") ? op.uriTemplate : "/" + op.uriTemplate;
@@ -278,7 +296,7 @@ export class GoServerGenerator {
       const [k, v = ""] = lit.split("=");
       literalQuery.push([decodeURIComponent(k), decodeURIComponent(v)]);
     }
-    type Tok = { lit: string } | { op: string; name: string; explode: boolean; namedMatrix: boolean };
+    type Tok = { lit: string } | { op: string; name: string; explode: boolean; namedMatrix: boolean; prefix: boolean };
     const tokens: Tok[] = [];
     let last = 0;
     for (const m of path.matchAll(/\{([+#./;?&]?)([^}]*)\}/g)) {
@@ -300,7 +318,7 @@ export class GoServerGenerator {
           this.unsupported(op.operation, `URI expression ${m[0]} cannot uniquely separate optional, composite or unescaped values`);
         }
         if (i && m[1] === "") tokens.push({ lit: "," });
-        tokens.push({ op: m[1], name, explode: variable.endsWith("*"), namedMatrix });
+        tokens.push({ op: m[1], name, explode: variable.endsWith("*"), namedMatrix, prefix: !!prefix });
       }
       last = m.index! + m[0].length;
     }
@@ -317,23 +335,38 @@ export class GoServerGenerator {
       const next = tokens[i + 1];
       return (!prev || ("lit" in prev && prev.lit.endsWith("/"))) && (!next || ("lit" in next && next.lit.startsWith("/")));
     };
-    let complex = /:\d+\}/.test(path);
+    // The segments of the path. An expression that is no whole-segment variable makes its segment
+    // "mixed"; the first text of the path is before its leading slash.
+    const segments: { text: string; exprs: number[] }[] = [{ text: "", exprs: [] }];
     tokens.forEach((t, i) => {
-      if ("lit" in t) return;
-      const plain = !optional(t.name) && pathShape(t.name) !== "object" && isWholeSegment(i);
-      const simple = plain && (t.op === "" || (t.op === "+" && i === tokens.length - 1));
-      if (!simple) complex = true;
+      if (!("lit" in t)) return void segments.at(-1)!.exprs.push(i);
+      const [head, ...tail] = t.lit.split("/");
+      segments.at(-1)!.text += head;
+      for (const text of tail) segments.push({ text, exprs: [] });
     });
+    const template = segments.slice(1).map(({ text, exprs }): TemplateSegment => {
+      if (!exprs.length) {
+        const unescaped = unescapeSegment(text);
+        if (!this.literalSegments.has(unescaped)) this.literalSegments.set(unescaped, text);
+        return { kind: "literal", text: unescaped };
+      }
+      const toks = exprs.map((i) => tokens[i] as Exclude<Tok, { lit: string }>);
+      const [t] = toks;
+      if (toks.length === 1 && !t.prefix && !optional(t.name) && pathShape(t.name) !== "object" && isWholeSegment(exprs[0])) {
+        if (t.op === "") return { kind: "variable" };
+        if (t.op === "+" && exprs[0] === tokens.length - 1) return { kind: "rest" };
+      }
+      return { kind: "mixed", literals: text.length, spans: toks.some((x) => x.op === "/" || x.op === "+") };
+    });
+    const complex = template.some((x) => x.kind === "mixed");
 
-    // Regex over the escaped path; literal text is compared as written in the template.
+    // Regex over the escaped path; literal text is compared escaped.
     let regex = "^";
     let group = 0;
-    let literalLength = 0;
     const expansions = new Map<string, { op: string; explode: boolean; group: number }>();
     for (const [index, t] of tokens.entries()) {
       if ("lit" in t) {
-        regex += escapeRe(t.lit);
-        literalLength += t.lit.length;
+        regex += escapeRe(escapePathText(t.lit));
         continue;
       }
       const opt = optional(t.name);
@@ -367,28 +400,7 @@ export class GoServerGenerator {
     }
     regex += "$";
 
-    let mux: string;
-    if (!complex) {
-      let wildcard = 0;
-      const segs = path
-        .split("/")
-        .slice(1)
-        .map((seg) => {
-          const m = /^\{(\+?)([^}]+)\}$/.exec(seg);
-          if (!m) return seg;
-          return m[1] === "+" ? `{p${wildcard++}...}` : `{p${wildcard++}}`;
-        });
-      mux = "/" + segs.join("/");
-      if (mux.endsWith("/")) mux += "{$}";
-    } else {
-      const firstExpr = tokens.findIndex((t) => !("lit" in t));
-      const prefix = tokens
-        .slice(0, firstExpr)
-        .map((t) => ("lit" in t ? t.lit : ""))
-        .join("");
-      mux = prefix.slice(0, prefix.lastIndexOf("/") + 1) + "{tail...}";
-    }
-    return { mux, complex, regex, expansions, literalQuery, literalLength };
+    return { template, mux: this.muxPath(patternOf(template)), complex, regex, expansions, literalQuery };
   }
 
   private security(auth: { options: readonly { all: readonly HttpAuthRef[] }[] }): string {
@@ -496,7 +508,7 @@ export class GoServerGenerator {
     const optional = !!(b.property?.optional);
     if (b.bodyKind === "file") {
       const media = new Map(contentTypes.map((c) => [c, "file" as BodyMedia]));
-      return { type: { expr: "tsgo.File", codec: "", cat: "other", validate() {}, hasValidation: () => false, defaults() {}, hasDefaults: () => false }, optional, contentTypes, media };
+      return { type: { expr: "tsgo.File", codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false }, optional, contentTypes, media };
     }
     if (b.bodyKind === "multipart") {
       const closedParts = (b.type.kind === "Model" && isClosedModel(b.type)) || this.g.unknownPolicy === "tsgo.RejectUnknown";
@@ -516,7 +528,7 @@ export class GoServerGenerator {
         let type: GoType;
         if (part.body.bodyKind === "file") {
           kind = "file";
-          type = { expr: "tsgo.File", codec: "", cat: "other", validate() {}, hasValidation: () => false, defaults() {}, hasDefaults: () => false };
+          type = { expr: "tsgo.File", codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false };
         } else {
           const t = this.payloadType(part.body.type, vis);
           type = this.g.typeRef(t, { vis, hint: anonName + goName, site });
@@ -529,14 +541,14 @@ export class GoServerGenerator {
         }
         parts.push({ name: part.name, goName, type, kind, optional: part.optional, multi: part.multi, contentTypes: [...part.body.contentTypes] });
       }
-      return { type: { expr: anonName, codec: "", cat: "other", hasValidation: () => true, validate: (val, v, out) => { out.line(`${val}.ValidateWith(${v})`); }, hasDefaults: () => false, defaults() {} }, optional, contentTypes, media: new Map([["multipart/form-data", "multipart"]]), multipart: parts, multipartDecl: anonName, closedParts };
+      return { type: { expr: anonName, codec: "", cat: "other", shape: () => openCheck((val, v, out) => void out.line(`${val}.ValidateWith(${v})`)), hasDefaults: () => false, defaults() {} }, optional, contentTypes, media: new Map([["multipart/form-data", "multipart"]]), multipart: parts, multipartDecl: anonName, closedParts };
     }
     const streamElem = dir === "request" && b.property?.model ? this.g.sse?.streamOf(b.property.model) : undefined;
     if (streamElem) {
       if (!contentTypes.every(isJsonLines)) this.unsupported(site, `request stream media type ${contentTypes.join(", ")} is not supported (JSON Lines is)`);
       const elem = this.g.typeRef(streamElem, { vis, hint: anonName + "Item", site });
       return {
-        type: { expr: `iter.Seq2[${elem.expr}, error]`, codec: "", cat: "other", validate() {}, hasValidation: () => false, defaults() {}, hasDefaults: () => false },
+        type: { expr: `iter.Seq2[${elem.expr}, error]`, codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false },
         optional,
         contentTypes,
         media: new Map(contentTypes.map((x) => [x, "jsonl" as BodyMedia])),
@@ -613,7 +625,7 @@ export class GoServerGenerator {
         if (!c.body.contentTypes.every(isJsonLines)) this.unsupported(model.op.operation, `stream media type ${c.body.contentTypes.join(", ")} is not supported (text/event-stream and JSON Lines are)`);
         const elem = this.g.typeRef(events, { vis: Visibility.Read, hint: `${model.goName}${tag}Item`, site: model.op.operation });
         body = {
-          type: { expr: `iter.Seq[${elem.expr}]`, codec: "", cat: "other", validate() {}, hasValidation: () => false, defaults() {}, hasDefaults: () => false },
+          type: { expr: `iter.Seq[${elem.expr}]`, codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false },
           optional: false,
           contentTypes: [...c.body.contentTypes],
           media: new Map(c.body.contentTypes.map((x) => [x, "jsonl" as BodyMedia])),
@@ -624,7 +636,7 @@ export class GoServerGenerator {
         if (!stream) throw new Unsupported();
         const elem = stream.elem.expr;
         body = {
-          type: { expr: `iter.Seq[tsgo.SSE[${elem}]]`, codec: "", cat: "other", validate() {}, hasValidation: () => false, defaults() {}, hasDefaults: () => false },
+          type: { expr: `iter.Seq[tsgo.SSE[${elem}]]`, codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false },
           optional: false,
           contentTypes: ["text/event-stream"],
           media: new Map([["text/event-stream", "sse"]]),
@@ -662,7 +674,6 @@ export class GoServerGenerator {
     });
   }
 
-  /** Operations sharing a ServeMux pattern are dispatched by their template regex. */
   /** Go types written by responses: bodies, stream items and events, multipart parts. */
   responseTypes(): GoType[] {
     const out: GoType[] = [];
@@ -681,74 +692,65 @@ export class GoServerGenerator {
     return out;
   }
 
-  private routeGroups(): { pattern: string; ops: OpModel[]; dispatch: boolean }[] {
-    const groups = new Map<string, OpModel[]>();
-    for (const o of this.ops) {
-      const list = groups.get(o.pattern) ?? [];
-      list.push(o);
-      groups.set(o.pattern, list);
+  /** The other operations of the same method and route template (@sharedRoute). */
+  private siblings(o: OpModel): OpModel[] {
+    return this.ops.filter((x) => x !== o && x.op.verb === o.op.verb && x.route.regex === o.route.regex);
+  }
+
+  private plan?: RouteGroup[];
+
+  /**
+   * The patterns to register on ServeMux and the operations each one serves. The plan comes from
+   * the verified planner (verified/Routes.dfy): registering it does not panic, and every request
+   * reaches the operation that precedes the others accepting it (RouteSpec.MustAnswer).
+   */
+  private routeGroups(): RouteGroup[] {
+    if (this.plan) return this.plan;
+    const routes = planRoutes(
+      this.ops.map((o) => {
+        const negotiation = this.siblings(o).length ? Number(!!o.acceptLiteral) + Number(!!o.body) : 0;
+        return { verb: o.op.verb.toUpperCase(), template: o.route.template, conditions: o.route.literalQuery.length + negotiation };
+      }),
+    );
+    if (!routes) {
+      this.g.diagnostics.push(
+        createDiagnostic({
+          code: "unsupported-http",
+          target: this.ops[0].op.operation,
+          format: { reason: "HEAD and GET routes overlap in a way net/http.ServeMux cannot register" },
+        }),
+      );
     }
-    // Routes that overlap without one being more specific (`/runners/deprecations/{id}` and
-    // `/runners/{id}/labels`), which ServeMux rejects, share one more general pattern; the
-    // dispatcher then selects the operation, literal segments first (see routePrecedence).
-    let merged = [...groups.entries()].map(([pattern, ops]) => ({ pattern, ops }));
-    for (let changed = true; changed; ) {
-      changed = false;
-      search: for (let i = 0; i < merged.length; i++) {
-        for (let j = i + 1; j < merged.length; j++) {
-          const [ma, pa] = merged[i].pattern.split(" ");
-          const [mb, pb] = merged[j].pattern.split(" ");
-          if (ma !== mb || (pa !== pb && !ambiguous(pa, pb))) continue;
-          merged[i] = { pattern: `${ma} ${generalize(pa, pb)}`, ops: [...merged[i].ops, ...merged[j].ops] };
-          merged.splice(j, 1);
-          changed = true;
-          break search;
-        }
-      }
-    }
-    return merged.map(({ pattern, ops }) => {
-      const sorted = [...ops].sort((a, b) => routePrecedence(a.route.mux, b.route.mux) || b.route.literalLength - a.route.literalLength);
-      const dispatch = sorted.length > 1 || sorted[0].route.complex || sorted[0].route.literalQuery.length > 0;
-      return { pattern, ops: sorted, dispatch };
-    });
+    // In declaration order of each pattern's own operations.
+    const first = (r: { verb: string; ops: number[] }) => Math.min(this.ops.length, ...r.ops.filter((i) => this.ops[i].op.verb.toUpperCase() === r.verb));
+    this.plan = (routes ?? [])
+      .sort((a, b) => first(a) - first(b))
+      .map((r) => ({ pattern: `${r.verb} ${this.muxPath(r.pattern)}`, ops: r.ops.map((i) => this.ops[i]), dispatch: !r.direct }));
+    return this.plan;
+  }
+
+  /** Go condition: the request path p (escaped) matches the operation's route. */
+  private routeTest(o: OpModel): string {
+    return o.route.complex ? `route${o.goName}.MatchString(p)` : `tsgo.MatchesRoute(p, ${goString(o.route.mux)})`;
   }
 
   private checkRouteConflicts(): void {
-    const groups = this.routeGroups();
-    for (const g of groups) {
-      for (let i = 0; i < g.ops.length; i++) {
-        for (let j = i + 1; j < g.ops.length; j++) {
-          const a = g.ops[i];
-          const b = g.ops[j];
-          const sameNegotiation = a.acceptLiteral === b.acceptLiteral && JSON.stringify(a.body?.contentTypes) === JSON.stringify(b.body?.contentTypes);
-          if (a.route.regex === b.route.regex && JSON.stringify(a.route.literalQuery) === JSON.stringify(b.route.literalQuery) && sameNegotiation) {
-            this.g.diagnostics.push(
-              createDiagnostic({
-                code: "unsupported-http",
-                target: b.op.operation,
-                format: { reason: `route of ${b.id} is identical to the route of ${a.id}; shared routes need a dispatch rule (see @sharedRoute support)` },
-              }),
-            );
-          }
-        }
-      }
-    }
-    for (let i = 0; i < groups.length; i++) {
-      for (let j = i + 1; j < groups.length; j++) {
-        const [ma, pa] = groups[i].pattern.split(" ");
-        const [mb, pb] = groups[j].pattern.split(" ");
-        if (ma !== mb) continue;
-        if (ambiguous(pa, pb)) {
+    this.routeGroups();
+    this.ops.forEach((b, j) => {
+      for (const a of this.siblings(b)) {
+        if (this.ops.indexOf(a) > j) continue;
+        const sameNegotiation = a.acceptLiteral === b.acceptLiteral && JSON.stringify(a.body?.contentTypes) === JSON.stringify(b.body?.contentTypes);
+        if (JSON.stringify(a.route.literalQuery) === JSON.stringify(b.route.literalQuery) && sameNegotiation) {
           this.g.diagnostics.push(
             createDiagnostic({
               code: "unsupported-http",
-              target: groups[j].ops[0].op.operation,
-              format: { reason: `routes '${groups[i].pattern}' and '${groups[j].pattern}' overlap and neither is more specific; net/http.ServeMux rejects them` },
+              target: b.op.operation,
+              format: { reason: `route of ${b.id} is identical to the route of ${a.id}; shared routes need a dispatch rule (see @sharedRoute support)` },
             }),
           );
         }
       }
-    }
+    });
   }
 
   /** Operation/response metadata for tooling and conformance tests. */
@@ -846,10 +848,10 @@ export class GoServerGenerator {
 
     const checks = new Code();
     for (const p of o.params) {
-      emitFieldChecks(this.g, { type: p.type, optional: p.optional, constraints: p.constraints, prop: p.prop }, `r.${p.goName}`, `v.At(${goString(p.location + ":" + p.wire)})`, checks);
+      this.printChecks(p.location + ":" + p.wire, p, `r.${p.goName}`, checks);
     }
     if (o.body) {
-      emitFieldChecks(this.g, { type: o.body.type, optional: o.body.optional, constraints: { patterns: [] }, prop: o.op.operation }, "r.Body", `v.At("body")`, checks);
+      this.printChecks("body", o.body, "r.Body", checks);
     }
     emitValidateMethods(N, "r", "Validate checks the parameter and body constraints.", checks.toString(), out);
 
@@ -871,6 +873,12 @@ export class GoServerGenerator {
     out.line();
   }
 
+  /** Validation of a request or response member at path segment `step`. */
+  private printChecks(step: string, m: { type: GoType; optional: boolean; constraints?: Constraints; prop?: Type }, expr: string, out: Code): void {
+    const shape = m.constraints ? constrained(this.g, m.type, m.constraints, m.prop) : m.type.shape();
+    printMember(this.g, { step, optional: m.optional, shape }, expr, "v", out);
+  }
+
   private bodyExpr(b: BodyInfo): string {
     return b.multipart ? b.multipartDecl! : b.type.expr;
   }
@@ -890,7 +898,7 @@ export class GoServerGenerator {
     for (const p of b.multipart!) {
       if (p.multi && !p.optional) checks.open(`if len(m.${p.goName}) == 0 {`).line(`v.At(${goString(p.name)}).Add("required", "at least one part is required")`).close();
       const t = p.multi ? arrayType(p.type) : p.type;
-      emitFieldChecks(this.g, { type: t, optional: p.optional && !p.multi, constraints: { patterns: [] }, prop: undefined }, `m.${p.goName}`, `v.At(${goString(p.name)})`, checks);
+      this.printChecks(p.name, { type: t, optional: p.optional && !p.multi }, `m.${p.goName}`, checks);
     }
     emitValidateMethods(N, "m", "Validate validates the parts.", checks.toString(), out);
   }
@@ -969,7 +977,7 @@ export class GoServerGenerator {
       this.emitResponseHeaders(v, out);
       const elem = v.body.sse?.elem ?? v.body.jsonl!;
       const checks = new Code();
-      elem.validate("item", "v", checks);
+      printStmts(this.g, this.g.plan.statements(elem.shape()), "item", "v", checks);
       const callback = v.body.sse ? this.g.sse!.marshalName(v.body.sse) : this.g.responseCodec(elem);
       out.line(`encoder := ${callback}`);
       out.open("if validate {");
@@ -990,7 +998,7 @@ export class GoServerGenerator {
       out.line("v := tsgo.NewValidator()");
       if (v.status.kind === "range") out.line(`tsgo.CheckStatus(v, response.StatusCode, ${v.status.min}, ${v.status.max})`);
       for (const h of v.headers) {
-        emitFieldChecks(this.g, { type: h.type, optional: h.optional, constraints: h.constraints, prop: h.prop }, `response.${h.goName}`, `v.At(${goString("header:" + h.wire)})`, out);
+        this.printChecks("header:" + h.wire, h, `response.${h.goName}`, out);
       }
       out.line("return v.Err()");
       out.close();
@@ -1065,10 +1073,10 @@ export class GoServerGenerator {
     out.line("v := tsgo.NewValidator()");
     if (v.status.kind === "range") out.line(`tsgo.CheckStatus(v, response.StatusCode, ${v.status.min}, ${v.status.max})`);
     if (v.body && v.body.media.values().next().value !== "file") {
-      emitFieldChecks(this.g, { type: v.body.type, optional: v.body.optional, constraints: { patterns: [] }, prop: o.op.operation }, "response.Body", `v.At("body")`, out);
+      this.printChecks("body", v.body, "response.Body", out);
     }
     for (const h of v.headers) {
-      emitFieldChecks(this.g, { type: h.type, optional: h.optional, constraints: h.constraints, prop: h.prop }, `response.${h.goName}`, `v.At(${goString("header:" + h.wire)})`, out);
+      this.printChecks("header:" + h.wire, h, `response.${h.goName}`, out);
     }
     out.line("return v.Err()");
     out.close();
@@ -1174,11 +1182,11 @@ export class GoServerGenerator {
     out.line("h := &strictHandler{ssi: ssi, opts: opts.Resolve()}");
     const groups = this.routeGroups();
     groups.forEach((g, i) => {
-      out.line(`mux.HandleFunc(${goString(g.pattern)}, h.${g.dispatch ? `dispatch${i}` : `handle${g.ops[0].goName}`})`);
+      out.line(`mux.HandleFunc(${goString(g.pattern)}, ${!g.ops.length ? "http.NotFound" : g.dispatch ? `h.dispatch${i}` : `h.handle${g.ops[0].goName}`})`);
     });
     out.close();
     out.line();
-    const complex = this.ops.filter((o) => groups.some((g) => g.dispatch && g.ops.includes(o)));
+    const complex = this.ops.filter((o) => o.route.complex);
     if (complex.length) {
       out.open("var (");
       for (const o of complex) {
@@ -1189,20 +1197,21 @@ export class GoServerGenerator {
       out.line();
     }
     groups.forEach((g, i) => {
-      if (!g.dispatch) return;
-      out.raw(docComment(`dispatch${i} selects the operation for ${g.pattern} by URI template (most literal text first).`));
+      if (!g.dispatch || !g.ops.length) return;
+      out.raw(docComment(`dispatch${i} selects the operation for ${g.pattern} by URI template, in order of precedence.`));
       out.open(`func (h *strictHandler) dispatch${i}(w http.ResponseWriter, r *http.Request) {`);
       out.line("p := r.URL.EscapedPath()");
       if (g.ops.some((o) => o.route.literalQuery.length)) out.line("q, queryErr := url.ParseQuery(r.URL.RawQuery)").open("if queryErr != nil {").line('h.opts.RequestErrorHandler(w, r, tsgo.ParamError("query", "", queryErr))').line("return").close();
       out.open("switch {");
       for (const o of g.ops) {
-        const conds = [`route${o.goName}.MatchString(p)`, ...o.route.literalQuery.map(([k, v]) => `tsgo.RequireLiteralQuery(q, ${goString(k)}, ${goString(v)})`)];
+        const siblings = this.siblings(o);
+        const conds = [this.routeTest(o), ...o.route.literalQuery.map(([k, v]) => `tsgo.RequireLiteralQuery(q, ${goString(k)}, ${goString(v)})`)];
         // @sharedRoute: operations with the same route are told apart by Accept / Content-Type.
-        if (g.ops.some((x) => x !== o && x.route.regex === o.route.regex)) {
+        if (siblings.length) {
           if (o.acceptLiteral) {
             const q = `tsgo.AcceptQuality(r.Header.Get("Accept"), ${goString(o.acceptLiteral)})`;
             conds.push(`${q} > 0`);
-            for (const other of g.ops.filter(x => x !== o && x.route.regex === o.route.regex && x.acceptLiteral && JSON.stringify(o.route.literalQuery) === JSON.stringify(x.route.literalQuery))) {
+            for (const other of siblings.filter(x => x.acceptLiteral && JSON.stringify(o.route.literalQuery) === JSON.stringify(x.route.literalQuery))) {
               const weight = `tsgo.AcceptQuality(r.Header.Get("Accept"), ${goString(other.acceptLiteral!)})`;
               const ct = other.body ? `!tsgo.ContentTypeIs(r, ${other.body.contentTypes.map(goString).join(", ")}) || ` : "";
               conds.push(`(${ct}${q} >= ${weight})`);
@@ -1214,12 +1223,12 @@ export class GoServerGenerator {
         out.line(`\th.handle${o.goName}(w, r)`);
       }
       out.line("default:");
-      const shared = g.ops.filter((x) => g.ops.some((y) => y !== x && y.route.regex === x.route.regex));
+      const shared = g.ops.filter((x) => this.siblings(x).length);
       if (shared.length) {
         // The route exists but no @sharedRoute operation accepts the request: 406 / 415.
         const accepts = shared.map((x) => x.acceptLiteral).filter((x): x is string => !!x);
         const cts = [...new Set(shared.flatMap((x) => x.body?.contentTypes ?? []))];
-        out.line(`\tif ${[...new Set(shared.map((x) => `route${x.goName}.MatchString(p)`))].join(" || ")} {`);
+        out.line(`\tif ${[...new Set(shared.map((x) => this.routeTest(x)))].join(" || ")} {`);
         out.line(`\t\th.opts.RequestErrorHandler(w, r, tsgo.NegotiationError(r, []string{${accepts.map(goString).join(", ")}}, []string{${cts.map(goString).join(", ")}}))`);
         out.line("\t\treturn");
         out.line("\t}");
@@ -1551,9 +1560,10 @@ export class GoServerGenerator {
       const e = b.jsonl;
       const prep = new Code();
       e.defaults("(*v)", prep);
-      if (e.hasValidation()) {
+      const checks = this.g.plan.statements(e.shape());
+      if (checks.length) {
         prep.line("vv := tsgo.NewValidator()");
-        e.validate("(*v)", "vv", prep);
+        printStmts(this.g, checks, "(*v)", "vv", prep);
         prep.line("return vv.Err()");
       } else prep.line("return nil");
       out.open(`stream, finishRequest := tsgo.RequestJSONL(r.Body, ${e.codec}, func(v *${e.expr}) error {`).raw(prep.toString()).close("})");
@@ -1703,78 +1713,18 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const isWildSegment = (s: string) => /^\{p\d+\}$/.test(s);
-const isRestSegment = (s: string) => /^\{p\d+\.\.\.\}$/.test(s);
-
-/**
- * The most specific ServeMux pattern matching every path of two patterns: their common literal
- * segments, a wildcard where they differ, and a trailing wildcard from the first position where
- * either has a trailing wildcard or ends.
- */
-function generalize(a: string, b: string): string {
-  const sa = a.split("/").slice(1);
-  const sb = b.split("/").slice(1);
-  const out: string[] = [];
-  let n = 0;
-  for (let i = 0; i < Math.max(sa.length, sb.length); i++) {
-    const x = sa[i];
-    const y = sb[i];
-    if (x === undefined || y === undefined || isRestSegment(x) || isRestSegment(y)) {
-      out.push(`{p${n++}...}`);
-      break;
-    }
-    out.push(x === y && !isWildSegment(x) ? x : `{p${n++}}`);
+/** The text of a path segment without percent-encoding (as written when it is not valid). */
+function unescapeSegment(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
   }
-  return "/" + out.join("/");
 }
 
-/**
- * Order of two routes sharing a dispatcher: at the first segment where they differ, a literal
- * segment comes before a wildcard and a wildcard before a trailing wildcard (OpenAPI: concrete
- * paths are matched before templated ones). 0 when no segment decides.
- */
-function routePrecedence(a: string, b: string): number {
-  const sa = a.split("/").slice(1);
-  const sb = b.split("/").slice(1);
-  const rank = (s: string | undefined) => (s === undefined ? 3 : isRestSegment(s) ? 2 : isWildSegment(s) ? 1 : 0);
-  for (let i = 0; i < Math.max(sa.length, sb.length); i++) {
-    const d = rank(sa[i]) - rank(sb[i]);
-    if (d !== 0 && rank(sa[i]) !== 3 && rank(sb[i]) !== 3) return d;
-  }
-  return 0;
-}
-
-/** Two ServeMux patterns overlap without one being more specific (ServeMux would panic). */
-function ambiguous(a: string, b: string): boolean {
-  const sa = a.split("/").slice(1);
-  const sb = b.split("/").slice(1);
-  const isWild = (s: string) => /^\{p\d+\}$/.test(s);
-  const isRest = (s: string) => /^\{p\d+\.\.\.\}$/.test(s);
-  const restA = sa.length > 0 && isRest(sa[sa.length - 1]);
-  const restB = sb.length > 0 && isRest(sb[sb.length - 1]);
-  if (!restA && !restB && sa.length !== sb.length) return false;
-  let aMore = false;
-  let bMore = false;
-  const n = Math.max(sa.length, sb.length);
-  for (let i = 0; i < n; i++) {
-    const x = sa[i];
-    const y = sb[i];
-    if (x === undefined || y === undefined) {
-      if ((x === undefined && !restA) || (y === undefined && !restB)) return false;
-      if (x === undefined) aMore = true;
-      else bMore = true;
-      continue;
-    }
-    const xw = isWild(x) || isRest(x);
-    const yw = isWild(y) || isRest(y);
-    if (!xw && !yw) {
-      if (x !== y) return false;
-    } else if (!xw && yw) aMore = true;
-    else if (xw && !yw) bMore = true;
-    else if (isRest(x) && !isRest(y)) bMore = true;
-    else if (!isRest(x) && isRest(y)) aMore = true;
-  }
-  return aMore && bMore;
+/** Literal path text as url.URL.EscapedPath writes it; percent-encodings are kept. */
+function escapePathText(s: string): string {
+  return s.replace(/[^\x21-\x7e]+|["<>\\^`{|}]/g, (x) => encodeURIComponent(x));
 }
 
 export type { Operation };

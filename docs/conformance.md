@@ -5,7 +5,8 @@ service and no Python. The Go toolchain downloads the modules the runtime's own 
 
 | Suite | What it checks | Location |
 |---|---|---|
-| Proofs | The constraint checks of generated code are proven correct with Dafny (CI job `proofs`, or `npm run verify:proofs`). See [verified/README.md](../packages/typespec-go/verified/README.md). | `packages/typespec-go/verified` |
+| Proofs | The validation of generated types and the routes of generated servers are proven correct with Dafny, and bugs planted in the proven code make a proof fail (CI job `proofs`, or `npm run verify:proofs`). See [verified/README.md](../packages/typespec-go/verified/README.md). | `packages/typespec-go/verified` |
+| Proof boundary | What the proofs take as given, against real Go: the violations reported for random types and values, the model of `http.ServeMux`, UTF-8, number decoding and rounding. | `packages/typespec-go/test/validation.test.ts`, `test/routes.test.ts`, `test/verified.test.ts`, `runtime/gomodel_test.go`, `runtime/routes_test.go` |
 | Official HTTP specs | The requests of `@typespec/http-specs` 0.1.0-alpha.46 (67 specs) run against generated servers: operation dispatch, responses on the wire, request bodies and selected decoded parameters. | `packages/typespec-go/test/http-specs.test.ts`, results in `test/http-specs/results.json` |
 | OpenAPI cross-check | Routes, parameter names and presence, whether a body is required, statuses, media types and response header names match `@typespec/openapi3` 1.18.0. Two visibility differences are recorded. | `packages/typespec-go/test/openapi-crosscheck.test.ts`, `test/http-specs/openapi-crosscheck.json` |
 | Regressions | Wire bytes and decoded Go values for union selection that keeps nested fields, union defaults, exact large defaults (also in headers and query bounds), code-point patterns, mixed enums, `Accept` q-values, malformed queries and float range. | `packages/typespec-go/test/go/regressions` |

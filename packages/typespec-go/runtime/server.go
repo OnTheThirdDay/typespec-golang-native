@@ -491,6 +491,46 @@ func DefaultResponseErrorHandler(w http.ResponseWriter, r *http.Request, err err
 // ---------------------------------------------------------------------------------------------
 // parameters (built on the ogen uri codec)
 
+// MatchesRoute reports whether an escaped request path matches a pattern of http.ServeMux (its
+// path, without a method) as ServeMux matches it: literal segments are compared unescaped, {x}
+// matches one non-empty segment, and a final {x...} the rest of the path.
+func MatchesRoute(path, pattern string) bool {
+	path, ok := strings.CutPrefix(path, "/")
+	if !ok {
+		return false
+	}
+	pattern = strings.TrimPrefix(pattern, "/")
+	for {
+		seg, rest, more := strings.Cut(path, "/")
+		want, wantRest, wantMore := strings.Cut(pattern, "/")
+		switch {
+		case strings.HasPrefix(want, "{") && strings.HasSuffix(want, "...}"):
+			return true
+		case want == "{$}":
+			if seg != "" {
+				return false
+			}
+		case strings.HasPrefix(want, "{"):
+			if seg == "" {
+				return false
+			}
+		case seg != want && unescapeSegment(seg) != unescapeSegment(want):
+			return false
+		}
+		if !more || !wantMore {
+			return more == wantMore
+		}
+		path, pattern = rest, wantRest
+	}
+}
+
+func unescapeSegment(s string) string {
+	if u, err := url.PathUnescape(s); err == nil {
+		return u
+	}
+	return s
+}
+
 // RawPathSegments returns the escaped path segments of the request (without the leading "/").
 func RawPathSegments(r *http.Request) []string {
 	return strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")

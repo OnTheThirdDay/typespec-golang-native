@@ -3,7 +3,8 @@ import { getNamespaceFullName, resolveEncodedName, type Type } from "@typespec/c
 import { emitDefaultGetters, emitUnionAccessors, omittedAccessorsDoc } from "./accessors.js";
 import { emitObjectInfo, goStrings, goValues, jsonTypes, objectInfoRef } from "./diagmeta.js";
 import { Code, declRef, docComment, goRawString, goString } from "./gowriter.js";
-import { arrayType, type Decl, type Field, type GoModelGenerator, type GoType, hasConstraints } from "./model.js";
+import { arrayType, type Decl, type Field, type GoModelGenerator, type GoType } from "./model.js";
+import { printMethod, printStmts } from "./validation.js";
 
 /** Assigns final Go names: colliding names are namespace-qualified, then numbered. */
 export function assignNames(decls: Decl[], reserved: Set<string>): { renamed: { decl: Decl; from: string }[] } {
@@ -59,16 +60,6 @@ function fqn(d: Decl): string {
 }
 
 /**
- * Application-defined validation (option validation-hooks): ValidateWith calls the value's
- * ValidateExtension after the generated checks. It runs after decoding, on values that decoded
- * completely and outside union variant selection (Validator.RunExtensions), and can only add errors.
- */
-function emitValidationHook(g: GoModelGenerator, recv: string, out: Code): void {
-  if (!g.validationHooks) return;
-  out.open(`if ext, ok := any(&${recv}).(tsgo.ValidationExtension); ok && v.RunExtensions() {`).line("ext.ValidateExtension(v)").close();
-}
-
-/**
  * Validate (on a new validator) and ValidateWith (at the position of a given validator, used for
  * nested values and for partially decoded values) of a generated type; body uses `v`.
  */
@@ -81,33 +72,24 @@ export function emitValidateMethods(N: string, recv: string, doc: string, body: 
   out.line();
 }
 
-/** Fixpoint for hasDefaults / hasValidation / nullUnset across the declaration graph. */
-export function computeFlags(decls: Decl[], nullUnsetResponses = false, validationHooks = false): void {
+/** Fixpoint for hasDefaults / nullUnset across the declaration graph. */
+export function computeFlags(decls: Decl[], nullUnsetResponses = false): void {
   for (const d of decls) {
     d.hasDefaults = false;
-    // With validation hooks every model, union and custom scalar is validated (its hook may add errors).
-    d.hasValidation = d.kind === "union" || d.kind === "poly" || (d.kind === "enum" && !d.enumOpen) || (validationHooks && hookable(d));
     d.nullUnset = false;
   }
   for (let changed = true; changed; ) {
     changed = false;
     for (const d of decls) {
       const defaults = declHasDefaults(d);
-      const validation = declHasValidation(d) || (validationHooks && hookable(d));
       const nullUnset = nullUnsetResponses && declNullUnset(d);
-      if (defaults !== d.hasDefaults || validation !== d.hasValidation || nullUnset !== d.nullUnset) {
+      if (defaults !== d.hasDefaults || nullUnset !== d.nullUnset) {
         d.hasDefaults = defaults;
-        d.hasValidation = validation;
         d.nullUnset = nullUnset;
         changed = true;
       }
     }
   }
-}
-
-/** Declarations whose ValidateWith calls the application's ValidateExtension (validation-hooks). */
-function hookable(d: Decl): boolean {
-  return d.kind === "model" || d.kind === "scalar" || d.kind === "array";
 }
 
 /** The response encoding differs: an optional nullable property here or in a nested value. */
@@ -148,25 +130,6 @@ function declHasDefaults(d: Decl): boolean {
       return (d.tupleItems ?? []).some((t) => t.hasDefaults());
     case "array":
       return !!d.arrayElem?.hasDefaults();
-  }
-  return false;
-}
-
-function declHasValidation(d: Decl): boolean {
-  switch (d.kind) {
-    case "model":
-      return (d.fields ?? []).some((f) => !f.literal && !f.never && (hasConstraints(f.constraints) || f.type.hasValidation())) || !!d.additional;
-    case "union":
-    case "poly":
-      return true;
-    case "enum":
-      return !d.enumOpen || !!d.enumBase?.hasValidation();
-    case "scalar":
-      return hasConstraints(d.scalarConstraints!) || !!d.scalarBase?.hasValidation();
-    case "tuple":
-      return (d.tupleItems ?? []).some((t) => t.hasValidation());
-    case "array":
-      return hasConstraints(d.arrayConstraints!) || !!d.arrayElem?.hasValidation();
   }
   return false;
 }
@@ -316,28 +279,7 @@ Properties excluded by visibility (accepted and discarded when decoding): ${[...
 
   // Validate
   const checks = new Code();
-  for (const f of fields) {
-    if (f.literal || f.never) continue;
-    emitFieldChecks(g, f, `m.${f.goName}`, `v.At(${goString(f.json)})`, checks);
-  }
-  const additionalChecks = new Code();
-  d.additional?.validate("e", "v.At(k)", additionalChecks);
-  // Nothing to check (no declared names, unvalidated values): no loop, whose variables would be unused.
-  if (d.additional && (fields.length || additionalChecks.toString().trim())) {
-    const body = additionalChecks;
-    const declared = fields.map((f) => goString(f.json));
-    checks.open(`for k, e := range m.AdditionalProperties${g.orderedRecords ? ".All()" : ""} {`);
-    if (declared.length) {
-      checks.open(`switch k {`);
-      checks.line(`case ${declared.join(", ")}:`);
-      checks.line(`\tv.At(k).Add("additionalProperties", "additional property collides with a declared property")`);
-      checks.close();
-    }
-    checks.raw(body.toString());
-    checks.line("_ = e");
-    checks.close();
-  }
-  emitValidationHook(g, "m", checks);
+  printMethod(g, d, N, "m", checks);
   emitValidateMethods(N, "m", "Validate checks the declared constraints of the value and of nested values.", checks.toString(), out);
 
   // ApplyDefaults
@@ -370,25 +312,6 @@ Properties excluded by visibility (accepted and discarded when decoding): ${[...
   out.line();
   emitDefaultGetters(g, d, N, out);
   if (g.diagnosticMetadata) emitObjectInfo(g, d, out);
-}
-
-/** Property constraints plus type validation for a (possibly optional/nullable) field value. */
-export function emitFieldChecks(g: GoModelGenerator, f: { type: GoType; optional: boolean; constraints: any; prop: any }, val: string, v: string, out: Code): void {
-  const inner = new Code();
-  const valueChecks = (t: GoType, x: string, o: Code) => {
-    if (t.cat === "nullable") {
-      const b = new Code();
-      valueChecks(t.elem!, "x", b);
-      if (b.toString().trim()) o.open(`if x, ok := ${x}.Get(); ok {`).raw(b.toString()).close();
-      return;
-    }
-    g.emitConstraintChecks(t, f.constraints, x, v, o, f.prop);
-    t.validate(x, v, o);
-  };
-  valueChecks(f.type, f.optional ? `(*${val})` : val, inner);
-  if (!inner.toString().trim()) return;
-  if (f.optional) out.open(`if ${val} != nil {`).raw(inner.toString()).close();
-  else out.raw(inner.toString());
 }
 
 // ---------------------------------------------------------------------------------- enums
@@ -452,8 +375,7 @@ function emitEnum(g: GoModelGenerator, d: Decl, out: Code): void {
   out.line();
 
   const checks = new Code();
-  if (!d.enumOpen) checks.line(`tsgo.OneOf(v, ${base.expr}(e)${allowed})`);
-  base.validate(`${base.expr}(e)`, "v", checks);
+  printMethod(g, d, N, "e", checks);
   emitValidateMethods(N, "e", "Validate checks enum membership.", checks.toString(), out);
 
   if (base.text) {
@@ -516,32 +438,8 @@ function emitUnionCommon(g: GoModelGenerator, d: Decl, out: Code, extraVariants:
   out.open(`func (x ${N}) Kind() ${N}Kind {`).line(`return ${N}Kind(x.u.Kind)`).close();
   out.line();
 
-  // Enveloped variants are validated at the envelope property, where their values are.
-  const at = d.discriminator?.envelope === "object" ? `v.At(${goString(d.discriminator.envelopeProperty)})` : "v";
   const checks = new Code();
-  checks.open("switch x.u.Kind {");
-  variants.forEach((vr, i) => {
-    const body = new Code();
-    vr.type.validate("val", at, body);
-    if (d.discriminator?.envelope === "none") {
-      const field = vr.type.decl?.fields?.find(f => f.json === d.discriminator!.property);
-      if (vr === d.fallback || i >= (d.variants?.length ?? 0) || (field && !field.literal)) {
-        body.open("if _, err := x.MarshalJSON(); err != nil {").line('v.Add("discriminator", "%s", err.Error())').close();
-      }
-    }
-    if (!body.toString().trim()) return;
-    checks.line(`case ${i + 1}:`);
-    if (/\bval\b/.test(body.toString())) checks.line(`\tval := x.u.Value.(${vr.type.expr})`);
-    // Diagnostics: the violations found in the held variant belong to it.
-    const label = g.diagnosticMetadata ? d.labels?.[i] : undefined;
-    if (label !== undefined) checks.line("\tmark := v.Mark()");
-    for (const l of body.toString().replace(/\n$/, "").split("\n")) checks.line("\t" + l);
-    if (label !== undefined) checks.line(`\tv.InVariant(mark, ${goString(vr.name)}, ${goString(label)})`);
-  });
-  checks.line("case 0:");
-  checks.line(`\tv.Add("union", "no variant of ${N} is set")`);
-  checks.close();
-  emitValidationHook(g, "x", checks);
+  printMethod(g, d, N, "x", checks);
   emitValidateMethods(N, "x", "Validate checks that a variant is set and validates it.", checks.toString(), out);
 
   out.raw(docComment("ApplyDefaults applies defaults to the held variant."));
@@ -609,10 +507,11 @@ function emitUnion(g: GoModelGenerator, d: Decl, out: Code): void {
     out.line("exact := tsgo.EquivalentJSON(b, encoded)");
     // Always multi-line: gofmt expands a one-line function literal once it is long.
     out.open("commit := func() {").line(`*x = New${N}${v.name}(val)`).close();
-    if (v.type.hasValidation()) {
+    const checks = g.plan.statements(v.type.shape());
+    if (checks.length) {
       // Selection checks the declared constraints only: application checks never select a variant.
       out.line("v := tsgo.NewConstraintValidator()");
-      v.type.validate("val", "v", out);
+      printStmts(g, checks, "val", "v", out);
       out.open("if err := v.Err(); err != nil {").line(`return commit, exact, err`).close();
     }
     out.line(`return commit, exact, nil`);
@@ -760,9 +659,7 @@ function emitScalar(g: GoModelGenerator, d: Decl, out: Code): void {
   out.close();
   out.line();
   const checks = new Code();
-  g.emitConstraintChecks(base, d.scalarConstraints!, `${base.expr}(s)`, "v", checks, d.source);
-  base.validate(`${base.expr}(s)`, "v", checks);
-  emitValidationHook(g, "s", checks);
+  printMethod(g, d, N, "s", checks);
   emitValidateMethods(N, "s", "Validate checks the constraints declared on the scalar and its base scalars.", checks.toString(), out);
   if (base.text) {
     out.open(`func (s ${N}) formatText() (string, error) {`).line(`return ${base.text}.Format(${base.expr}(s))`).close();
@@ -814,7 +711,7 @@ function emitTuple(g: GoModelGenerator, d: Decl, out: Code): void {
   out.close();
   out.line();
   const checks = new Code();
-  items.forEach((t, i) => t.validate(`t.Item${i}`, `v.At(${i})`, checks));
+  printMethod(g, d, N, "t", checks);
   emitValidateMethods(N, "t", "Validate validates the elements.", checks.toString(), out);
   out.raw(docComment("ApplyDefaults applies defaults to the elements."));
   out.open(`func (t *${N}) ApplyDefaults() {`);
@@ -845,9 +742,7 @@ function emitArray(g: GoModelGenerator, d: Decl, out: Code): void {
   out.close();
   out.line();
   const checks = new Code();
-  g.emitConstraintChecks(slice, d.arrayConstraints!, "a", "v", checks, d.source);
-  slice.validate("a", "v", checks);
-  emitValidationHook(g, "a", checks);
+  printMethod(g, d, N, "a", checks);
   emitValidateMethods(N, "a", "Validate checks the item constraints declared on the array model and validates the items.", checks.toString(), out);
   out.raw(docComment("ApplyDefaults applies defaults to the items."));
   out.open(`func (a *${N}) ApplyDefaults() {`);

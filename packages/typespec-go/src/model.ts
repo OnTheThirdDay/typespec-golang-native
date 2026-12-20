@@ -13,6 +13,7 @@
  *   @discriminator base   → <Base>Union sum type over the derived models
  */
 import { contractTypeKey } from "./external.js";
+import { type Plan, type Shape, type Site, UNCHECKED, constrained, openCheck, rangeExpr } from "./validation.js";
 import { createHash } from "node:crypto";
 import {
   type DecoratorApplication,
@@ -95,19 +96,17 @@ export interface GoType {
   elem?: GoType;
   /** Named declaration backing this type, if any. */
   decl?: Decl;
-  /** Statements validating value expression `val` with validator `v` (excluding property constraints). */
-  validate(val: string, v: string, out: Code): void;
+  /** What there is to validate in a value (excluding property constraints; evaluated after collection). */
+  shape(): Shape;
   /** Statements applying nested defaults to addressable expression `lval`. */
   defaults(lval: string, out: Code): void;
   /** True if defaults() can emit anything (evaluated after collection). */
   hasDefaults(): boolean;
-  /** True if validate() can emit anything. */
-  hasValidation(): boolean;
 }
 
 type NumKind = "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" | "uint64" | "float32" | "float64";
 
-const noValidation = { validate() {}, hasValidation: () => false };
+const noValidation = { shape: () => UNCHECKED };
 const noDefaults = { defaults() {}, hasDefaults: () => false };
 
 export interface Field {
@@ -191,7 +190,6 @@ export interface Decl {
   arrayElem?: GoType;
   arrayConstraints?: Constraints;
   hasDefaults?: boolean;
-  hasValidation?: boolean;
   /** Has a response encoding (MarshalResponseJSON) under `response-unset-nullable: null`. */
   nullUnset?: boolean;
   /**
@@ -290,6 +288,8 @@ export class GoModelGenerator {
   readonly stringCodec: string;
   readonly escaping: string;
   readonly orderedRecords: boolean;
+  /** The validation of all declarations (set once they are collected). */
+  plan!: Plan;
   readonly defaultGetters: boolean;
   readonly unionAccessors: boolean;
   readonly diagnosticMetadata: boolean;
@@ -493,10 +493,7 @@ export class GoModelGenerator {
       cat: "named",
       decl,
       rcodec: () => (decl.nullUnset ? `tsgo.WithEncoder(tsgo.JSONCodec[${name}](), ${name}.MarshalResponseJSON)` : undefined),
-      validate: (val, v, out) => {
-        if (decl.hasValidation !== false) out.line(`${val}.ValidateWith(${v})`);
-      },
-      hasValidation: () => decl.hasValidation !== false,
+      shape: () => ({ kind: "named", decl }),
       defaults: (lval, out) => {
         if (decl.hasDefaults) out.line(`${lval}.ApplyDefaults()`);
       },
@@ -634,10 +631,7 @@ export class GoModelGenerator {
       const constraints = { patterns: [], minItems: getMinItems(this.program, m), maxItems: getMaxItems(this.program, m) };
       if (constraints.minItems === undefined && constraints.maxItems === undefined) return array;
       this.checkLowering(m, checkedType(array), array.expr, constraints);
-      return { ...array, hasValidation: () => true, validate: (val, v, out) => {
-        this.emitConstraintChecks(array, constraints, val, v, out, m);
-        array.validate(val, v, out);
-      } };
+      return { ...array, shape: () => constrained(this, array, constraints, m) };
     }
     if (isMapType(m)) {
       if (isNeverType(m.indexer!.value)) return this.namedRef(this.modelDecl(m, ctx));
@@ -966,8 +960,7 @@ export class GoModelGenerator {
       return {
         ...base,
         codec: `tsgo.LiteralCodec(${base.codec}, ${base.expr}(${v.go}))`,
-        hasValidation: () => true,
-        validate: (value, validator, out) => out.line(`tsgo.OneOf(${validator}, ${value}, ${base.expr}(${v.go}))`),
+        shape: () => openCheck((val, validator, out) => void out.line(`tsgo.OneOf(${validator}, ${val}, ${base.expr}(${v.go}))`)),
         text: base.text ? `tsgo.LiteralText(${base.text}, ${base.expr}(${v.go}))` : undefined,
       };
     }
@@ -1237,8 +1230,7 @@ export class GoModelGenerator {
       kinds,
       cat,
       num,
-      validate: (val, v, out) => extra?.(val, v, out),
-      hasValidation: () => !!extra,
+      shape: () => (extra ? openCheck(extra) : UNCHECKED),
       ...noDefaults,
     });
     const badEncoding = (): never => {
@@ -1345,15 +1337,24 @@ export class GoModelGenerator {
 
   // ------------------------------------------------------------------ validation helpers
 
+  /** The site of the constraints c on a value of type t, if it declares any. */
+  constraintSite(t: ConstrainedType, c: Constraints, site: Type): Site | undefined {
+    if (!hasConstraints(c)) return undefined;
+    return {
+      constraints: { type: checkedType(constrainedCore(t)), declared: declaredConstraints(c) },
+      print: (val, v, out) => this.emitConstraintChecks(t, c, val, v, out, site),
+    };
+  }
+
   /**
    * Emits checks for property/scalar-level constraints on a non-null value. The checks come
    * from the verified lowering (verified/Lower.dfy): this prints each as the runtime helper call
    * verified/GoModel.dfy models; the regex translation of patterns (src/regex.ts) is outside
    * the proofs.
    */
-  emitConstraintChecks(t: GoType, c: Constraints, val: string, v: string, out: Code, site: Type): void {
-    const core = t.cat === "named" && t.decl?.kind === "scalar" ? t.decl.scalarBase! : t;
-    const conv = t.cat === "named" && t.decl?.kind === "scalar" ? `${core.expr}(${val})` : val;
+  private emitConstraintChecks(t: ConstrainedType, c: Constraints, val: string, v: string, out: Code, site: Type): void {
+    const core = constrainedCore(t);
+    const conv = core === t ? val : `${core.expr}(${val})`;
     const lowered = lowerConstraints(checkedType(core), declaredConstraints(c));
     if (!lowered.ok) {
       // checkConstraintTargets and checkItemLimits report these at collection time; emitting no
@@ -1430,8 +1431,16 @@ function declaredConstraints(c: Constraints): DeclaredConstraints {
   };
 }
 
+/** What the constraint checks of a value depend on in its type. */
+export type ConstrainedType = Pick<GoType, "cat" | "expr" | "num" | "decl">;
+
+/** Constraints on a named scalar are checked on its base type. */
+function constrainedCore(t: ConstrainedType): ConstrainedType {
+  return t.cat === "named" && t.decl?.kind === "scalar" ? t.decl.scalarBase! : t;
+}
+
 /** The Go type constraints are checked on, as the verified lowering sees it. */
-function checkedType(t: GoType): CheckedType {
+function checkedType(t: ConstrainedType): CheckedType {
   if (t.cat === "decimal") return { kind: "big", big: t.expr === "tsgo.Integer" ? "Integer" : "Decimal" };
   if (t.num) return t.num.startsWith("float") ? { kind: "float", f32: t.num === "float32" } : { kind: "int", int: t.num as IntKind };
   if (t.cat === "string") return { kind: "string" };
@@ -1453,11 +1462,6 @@ function exactRat(c: ExactConv, x: string): string {
     case "float64":
       return `new(big.Rat).SetFloat64(float64(${x}))`;
   }
-}
-
-/** gofmt writes `range *x`, not `range (*x)`. */
-function rangeExpr(v: string): string {
-  return /^\(\*[\w.]+\)$/.test(v) ? v.slice(1, -1) : v;
 }
 
 /**
@@ -1486,14 +1490,7 @@ export function arrayType(elem: GoType): GoType {
     kinds: ["tsgo.KindArray"],
     cat: "array",
     elem,
-    validate: (val, v, out) => {
-      if (!elem.hasValidation()) return;
-      const n = loopSuffix(val, v);
-      out.open(`for i${n}, e${n} := range ${rangeExpr(val)} {`);
-      elem.validate(`e${n}`, `${v}.At(i${n})`, out);
-      out.close();
-    },
-    hasValidation: () => elem.hasValidation(),
+    shape: () => ({ kind: "items", elem: elem.shape() }),
     defaults: (lval, out) => {
       if (!elem.hasDefaults()) return;
       const n = loopSuffix(lval);
@@ -1517,14 +1514,7 @@ export function mapType(elem: GoType, escaping = "tsgo.EscapeDefault"): GoType {
     kinds: ["tsgo.KindObject"],
     cat: "map",
     elem,
-    validate: (val, v, out) => {
-      if (!elem.hasValidation()) return;
-      const n = loopSuffix(val, v);
-      out.open(`for k${n}, e${n} := range ${rangeExpr(val)} {`);
-      elem.validate(`e${n}`, `${v}.At(k${n})`, out);
-      out.close();
-    },
-    hasValidation: () => elem.hasValidation(),
+    shape: () => ({ kind: "entries", elem: elem.shape() }),
     defaults: (lval, out) => {
       if (!elem.hasDefaults()) return;
       const n = loopSuffix(lval);
@@ -1550,14 +1540,7 @@ export function orderedMapType(elem: GoType, escaping = "tsgo.EscapeDefault"): G
     cat: "map",
     ordered: true,
     elem,
-    validate: (val, v, out) => {
-      if (!elem.hasValidation()) return;
-      const n = loopSuffix(val, v);
-      out.open(`for k${n}, e${n} := range ${val}.All() {`);
-      elem.validate(`e${n}`, `${v}.At(k${n})`, out);
-      out.close();
-    },
-    hasValidation: () => elem.hasValidation(),
+    shape: () => ({ kind: "entries", elem: elem.shape() }),
     defaults: (lval, out) => {
       if (!elem.hasDefaults()) return;
       const n = loopSuffix(lval);
@@ -1582,13 +1565,7 @@ export function nullableType(inner: GoType): GoType {
     kinds: inner.kinds ? [...inner.kinds, "tsgo.KindNull"] : undefined,
     cat: "nullable",
     elem: inner,
-    validate: (val, v, out) => {
-      if (!inner.hasValidation()) return;
-      out.open(`if x, ok := ${val}.Get(); ok {`);
-      inner.validate("x", v, out);
-      out.close();
-    },
-    hasValidation: () => inner.hasValidation(),
+    shape: () => ({ kind: "orNull", inner: inner.shape() }),
     defaults: (lval, out) => {
       if (!inner.hasDefaults()) return;
       out.open(`if p := ${lval}.Ptr(); p != nil {`);

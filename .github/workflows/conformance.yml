@@ -44,6 +44,7 @@ jobs:
           path: .tools/z3
           key: z3-4.12.1-${{ runner.os }}-${{ runner.arch }}
       - run: node tools/dafny/dafny.mjs check
+      - run: node tools/dafny/dafny.mjs mutants
   # Large real-world contracts (GitHub REST, OpenAI), downloaded at a pinned commit.
   real-world:
     runs-on: ubuntu-latest

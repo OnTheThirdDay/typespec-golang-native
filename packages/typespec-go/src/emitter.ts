@@ -6,6 +6,7 @@ import { type Diagnostic, type EmitContext, type Namespace, type Program, emitFi
 import { Visibility, createMetadataInfo, getAllHttpServices, getHttpService } from "@typespec/http";
 import { unsafe_mutateSubgraphWithNamespace } from "@typespec/compiler/experimental";
 import { assignNames, computeFlags, emitConversions, emitDecl, emitPatterns } from "./declgen.js";
+import { planValidation } from "./validation.js";
 import { Code, goFile, resolveDeclRefs, validGoPath } from "./gowriter.js";
 import { type GoEmitterOptions, createDiagnostic } from "./lib.js";
 import { conflatedNumericLiterals } from "./values.js";
@@ -115,13 +116,14 @@ export async function generateGo(program: Program, options: GoEmitterOptions): P
   }
   for (const p of projected.namespaces.values()) g.registerNamespace(p);
   g.registerNamespace(program.getGlobalNamespaceType(), new Set(projected.namespaces.keys()));
-  computeFlags(g.decls, g.nullUnsetResponses, g.validationHooks);
+  computeFlags(g.decls, g.nullUnsetResponses);
   // Shared declarations keep the response nulls of their packages (their contracts).
   const inheritance = inheritResponseNulls(g.decls, mappings, diagnostics);
   if (inheritance.inherited) {
     g.nullUnsetResponses = true;
-    computeFlags(g.decls, g.nullUnsetResponses, g.validationHooks);
+    computeFlags(g.decls, g.nullUnsetResponses);
   }
+  g.plan = planValidation(g);
   // An exporting package publishes response codecs that downstream services may write, with or
   // without HTTP operations of its own: all of its declarations can be selected.
   const responseDecls = options["export-contract"] ? new Set(g.decls) : reachableDecls(server.responseTypes());

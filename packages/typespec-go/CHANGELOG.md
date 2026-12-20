@@ -8,6 +8,28 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
+## [Unreleased]
+
+### Changed
+
+- The bodies of `ValidateWith` methods come from a generator proven correct with Dafny
+  ([verified/README.md](verified/README.md)): for every schema and value they report exactly the
+  declared constraints that are violated, at every depth, with their paths. Generated code no
+  longer calls or loops over types that have nothing to validate. What is reported is unchanged.
+- The `http.ServeMux` patterns of a server, and the choice between operations that match the same
+  path, are proven correct. Generated routes of overlapping operations change.
+- The runtime has a new function, `tsgo.MatchesRoute`, which generated servers use.
+
+### Fixed
+
+- Which operation answers no longer depends on the order of declaration. With `/a/b/{x}`,
+  `/{y}/b/c` and `/{y}/b/d`, a request for `/a/b/d` could reach the third operation instead of the
+  first.
+- `/files/{name}.json` is reached beside `/files/{id}`, and an operation with a literal query value
+  is reached when it is declared after the same path without one.
+- A server with `HEAD /a/{x}` and `GET /a/b` no longer panics when its handler is created.
+- A request that an operation accepts is no longer redirected to the path with a trailing slash.
+
 ## [0.3.1] - 2026-12-20
 
 No changes to generated code or runtime behaviour. The README is rewritten to be shorter and

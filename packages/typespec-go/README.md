@@ -237,10 +237,11 @@ These are three separate steps. They work outside HTTP too, for example on LLM o
 
 The server runs all three for every request.
 
-**Proven constraint checks.** The checks for length, item, pattern and value constraints come
-from a [proven-correct lowering](verified/README.md). For every schema and every value, decoded
-or built by the application, they report exactly the declared constraints that the value's JSON
-violates. Each report carries the constraint's keyword and its declared limit, in a fixed order.
+**Proven validation.** The bodies of `Validate` methods come from a
+[proven-correct generator](verified/README.md). For every schema and every value, decoded or built
+by the application, they report exactly the declared constraints that the value violates, at any
+depth. Each report carries the path, the constraint's keyword and its declared limit, in a fixed
+order.
 The translation of patterns to RE2 is not part of the proof.
 
 **Float bounds.** A bound on a `float32` or `float64` property is compared with the value as the
@@ -949,9 +950,12 @@ h := api.NewHandler(impl, api.ServerOptions{
   RFC 6570 expressions inside path segments, label, matrix and path styles, optional `{/x}`,
   records and literal query text. Expressions with several variables (`{a,b}`) and prefix
   modifiers (`{s:3}`, when `@maxLength` does not exceed the prefix) are supported.
-* Routes that overlap without one being more specific (`/runners/deprecations/{version}` and
-  `/runners/{id}/labels`), which `ServeMux` rejects, share one general pattern and try literal
-  segments first, as OpenAPI does.
+* When several operations match a path, the first difference between their templates decides:
+  literal text first, then an expression with literal text (`{name}.json`), then a variable, then
+  the rest of the path. The order of declaration does not matter. This also holds for routes that
+  `ServeMux` rejects side by side (`/runners/deprecations/{version}` and `/runners/{id}/labels`).
+* The patterns and the choice of the operation are [proven correct](verified/README.md): the
+  server registers without a panic, and the preferred operation answers.
 * `@sharedRoute` operations are chosen by `Accept` (the most specific matching media range,
   then q-value) and `Content-Type`; 406 or 415 when none matches.
 * A malformed query string is a 400.

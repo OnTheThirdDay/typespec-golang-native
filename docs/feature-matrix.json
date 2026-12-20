@@ -557,9 +557,10 @@
       "feature": "Length, pattern, numeric bounds (inclusive/exclusive), item counts",
       "go": {
         "status": "restricted",
-        "notes": "Length, item, pattern and value checks are proven correct with Dafny (packages/typespec-go/verified). Patterns are ECMAScript regular expressions in Unicode mode (JSON Schema 2020-12), parsed with @eslint-community/regexpp and translated to RE2 with the same meaning (code points; \\s and Unicode properties, including scripts, resolved to explicit code-point sets); lookaround, backreferences, lone surrogates, set operations and nested repetitions beyond RE2's limit are rejected.",
+        "notes": "Validation at every depth, with its paths, is proven correct with Dafny (packages/typespec-go/verified). Patterns are ECMAScript regular expressions in Unicode mode (JSON Schema 2020-12), parsed with @eslint-community/regexpp and translated to RE2 with the same meaning (code points; \\s and Unicode properties, including scripts, resolved to explicit code-point sets); lookaround, backreferences, lone surrogates, set operations and nested repetitions beyond RE2's limit are rejected.",
         "tests": [
           "packages/typespec-go/test/go/models/models_test.go#TestValidation",
+          "packages/typespec-go/test/validation.test.ts#reports the specified findings",
           "packages/typespec-go/test/diagnostics.test.ts#re2-lookahead",
           "packages/typespec-go/test/go/regressions/regressions_test.go#TestPatternsMatchCodePoints",
           "packages/typespec-go/test/diagnostics.test.ts#pattern-identity-escape",
@@ -786,9 +787,10 @@
       "feature": "Routing on net/http.ServeMux (RFC 6570 templates: simple, reserved, label, matrix, path, optional, explode, records, literal query)",
       "go": {
         "status": "restricted",
-        "notes": "Expressions with several variables are supported for required scalar values (not with + or .); prefix modifiers when @maxLength does not exceed the prefix; fragment expansions are rejected (clients do not send fragments).",
+        "notes": "The ServeMux patterns and the choice between overlapping operations are proven correct with Dafny (packages/typespec-go/verified). Expressions with several variables are supported for required scalar values (not with + or .); prefix modifiers when @maxLength does not exceed the prefix; fragment expansions are rejected (clients do not send fragments).",
         "tests": [
           "packages/typespec-go/test/http-specs/results.json#\"routes\"",
+          "packages/typespec-go/test/go/routing/routing_test.go#TestRoutes",
           "packages/typespec-go/test/http-specs/results.json#parameters/path",
           "packages/typespec-go/test/diagnostics.test.ts#fragment-expansion",
           "packages/typespec-go/test/diagnostics.test.ts#uri-prefix-modifier",

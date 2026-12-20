@@ -3058,6 +3058,2418 @@ let Merge = (function() {
   };
   return $module;
 })(); // end of module Merge
+let RouteSpec = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "RouteSpec._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static WfPattern(p) {
+      return _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((p).length)), true, function (_forall_var_0) {
+        let _0_i = _forall_var_0;
+        return !(((_dafny.ZERO).isLessThanOrEqualTo(_0_i)) && ((_0_i).isLessThan(new BigNumber((p).length)))) || (!(((p)[_0_i]).is_Rest) || ((_0_i).isEqualTo((new BigNumber((p).length)).minus(_dafny.ONE))));
+      });
+    };
+    static Matches(p, path) {
+      if ((new BigNumber((p).length)).isEqualTo(_dafny.ZERO)) {
+        return (new BigNumber((path).length)).isEqualTo(_dafny.ZERO);
+      } else if ((new BigNumber((path).length)).isEqualTo(_dafny.ZERO)) {
+        return false;
+      } else {
+        let _source0 = (p)[_dafny.ZERO];
+        {
+          if (_source0.is_Rest) {
+            return true;
+          }
+        }
+        {
+          if (_source0.is_Wild) {
+            return (!_dafny.areEqual((path)[_dafny.ZERO], _dafny.Seq.UnicodeFromString(""))) && (RouteSpec.__default.Matches((p).slice(_dafny.ONE), (path).slice(_dafny.ONE)));
+          }
+        }
+        {
+          let _0_s = (_source0).s;
+          return (_dafny.areEqual((path)[_dafny.ZERO], _0_s)) && (RouteSpec.__default.Matches((p).slice(_dafny.ONE), (path).slice(_dafny.ONE)));
+        }
+      }
+    };
+    static PatternOf(t) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((t).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else {
+          let _source0 = (t)[_dafny.ZERO];
+          {
+            if (_source0.is_TLit) {
+              let _1_s = (_source0).s;
+              return _dafny.Seq.Concat(_dafny.Seq.of(RouteSpec.Seg.create_Lit(_1_s)), RouteSpec.__default.PatternOf((t).slice(_dafny.ONE)));
+            }
+          }
+          {
+            if (_source0.is_TVar) {
+              return _dafny.Seq.Concat(_dafny.Seq.of(RouteSpec.Seg.create_Wild()), RouteSpec.__default.PatternOf((t).slice(_dafny.ONE)));
+            }
+          }
+          {
+            if (_source0.is_TRest) {
+              return _dafny.Seq.of(RouteSpec.Seg.create_Rest());
+            }
+          }
+          {
+            return _dafny.Seq.of(RouteSpec.Seg.create_Rest());
+          }
+        }
+      }
+    };
+    static IsPlain(t) {
+      return _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((t).length)), true, function (_forall_var_0) {
+        let _0_i = _forall_var_0;
+        return !(((_dafny.ZERO).isLessThanOrEqualTo(_0_i)) && ((_0_i).isLessThan(new BigNumber((t).length)))) || (!(((t)[_0_i]).is_TMixed));
+      });
+    };
+    static Exact(o) {
+      return (RouteSpec.__default.IsPlain((o).dtor_template)) && (((o).dtor_conditions).isEqualTo(_dafny.ZERO));
+    };
+    static SegKey(s) {
+      let _source0 = s;
+      {
+        if (_source0.is_TLit) {
+          return _dafny.Tuple.of(_dafny.ZERO, _dafny.ZERO);
+        }
+      }
+      {
+        if (_source0.is_TMixed) {
+          let _0_n = (_source0).literals;
+          let _1_spans = (_source0).spans;
+          if ((_dafny.ZERO).isLessThan(_0_n)) {
+            return _dafny.Tuple.of(_dafny.ONE, (((_1_spans) ? (_dafny.ONE) : (_dafny.ZERO))).minus((new BigNumber(2)).multipliedBy(_0_n)));
+          } else {
+            return _dafny.Tuple.of(new BigNumber(3), ((_1_spans) ? (_dafny.ONE) : (_dafny.ZERO)));
+          }
+        }
+      }
+      {
+        if (_source0.is_TVar) {
+          return _dafny.Tuple.of(new BigNumber(2), _dafny.ZERO);
+        }
+      }
+      {
+        return _dafny.Tuple.of(new BigNumber(4), _dafny.ZERO);
+      }
+    };
+    static PairLess(a, b) {
+      return (((a)[0]).isLessThan((b)[0])) || ((((a)[0]).isEqualTo((b)[0])) && (((a)[1]).isLessThan((b)[1])));
+    };
+    static TemplateLess(a, b) {
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((b).length)).isEqualTo(_dafny.ZERO)) {
+          return false;
+        } else if ((new BigNumber((a).length)).isEqualTo(_dafny.ZERO)) {
+          return true;
+        } else if (_dafny.areEqual(RouteSpec.__default.SegKey((a)[_dafny.ZERO]), RouteSpec.__default.SegKey((b)[_dafny.ZERO]))) {
+          let _in0 = (a).slice(_dafny.ONE);
+          let _in1 = (b).slice(_dafny.ONE);
+          a = _in0;
+          b = _in1;
+          continue TAIL_CALL_START;
+        } else {
+          return RouteSpec.__default.PairLess(RouteSpec.__default.SegKey((a)[_dafny.ZERO]), RouteSpec.__default.SegKey((b)[_dafny.ZERO]));
+        }
+      }
+    };
+    static Precedes(ops, i, j) {
+      let _0_a = (ops)[i];
+      let _1_b = (ops)[j];
+      if (RouteSpec.__default.TemplateLess((_0_a).dtor_template, (_1_b).dtor_template)) {
+        return true;
+      } else if (RouteSpec.__default.TemplateLess((_1_b).dtor_template, (_0_a).dtor_template)) {
+        return false;
+      } else if (!((_0_a).dtor_conditions).isEqualTo((_1_b).dtor_conditions)) {
+        return ((_1_b).dtor_conditions).isLessThan((_0_a).dtor_conditions);
+      } else {
+        return (i).isLessThan(j);
+      }
+    };
+    static VerbAnswers(verb, requested) {
+      return (_dafny.areEqual(verb, requested)) || (((verb).is_Get) && ((requested).is_Head));
+    };
+    static Candidate(ops, req, acc, i) {
+      return (((i).isLessThan(new BigNumber((ops).length))) && (RouteSpec.__default.VerbAnswers(((ops)[i]).dtor_verb, (req).dtor_verb))) && ((acc)(i));
+    };
+    static Preferred(ops, req, i, j) {
+      if (!_dafny.areEqual(((ops)[i]).dtor_verb, ((ops)[j]).dtor_verb)) {
+        return _dafny.areEqual(((ops)[i]).dtor_verb, (req).dtor_verb);
+      } else {
+        return RouteSpec.__default.Precedes(ops, i, j);
+      }
+    };
+    static Answers(r, req) {
+      return (RouteSpec.__default.VerbAnswers((r).dtor_verb, (req).dtor_verb)) && (RouteSpec.__default.Matches((r).dtor_pattern, (req).dtor_path));
+    };
+    static EndsInRest(p) {
+      return ((_dafny.ZERO).isLessThan(new BigNumber((p).length))) && (((p)[(new BigNumber((p).length)).minus(_dafny.ONE)]).is_Rest);
+    };
+    static WithSlash(req) {
+      return RouteSpec.Request.create_Request((req).dtor_verb, _dafny.Seq.Concat((req).dtor_path, _dafny.Seq.of(_dafny.Seq.UnicodeFromString(""))));
+    };
+    static FirstAccepted(l, acc) {
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((l).length)).isEqualTo(_dafny.ZERO)) {
+          return Spec.Option.create_None();
+        } else if ((acc)((l)[_dafny.ZERO])) {
+          return Spec.Option.create_Some((l)[_dafny.ZERO]);
+        } else {
+          let _in0 = (l).slice(_dafny.ONE);
+          let _in1 = acc;
+          l = _in0;
+          acc = _in1;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+  };
+
+  $module.Seg = class Seg {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Lit(s) {
+      let $dt = new Seg(0);
+      $dt.s = s;
+      return $dt;
+    }
+    static create_Wild() {
+      let $dt = new Seg(1);
+      return $dt;
+    }
+    static create_Rest() {
+      let $dt = new Seg(2);
+      return $dt;
+    }
+    get is_Lit() { return this.$tag === 0; }
+    get is_Wild() { return this.$tag === 1; }
+    get is_Rest() { return this.$tag === 2; }
+    get dtor_s() { return this.s; }
+    toString() {
+      if (this.$tag === 0) {
+        return "RouteSpec.Seg.Lit" + "(" + this.s.toVerbatimString(true) + ")";
+      } else if (this.$tag === 1) {
+        return "RouteSpec.Seg.Wild";
+      } else if (this.$tag === 2) {
+        return "RouteSpec.Seg.Rest";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.s, other.s);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else if (this.$tag === 2) {
+        return other.$tag === 2;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return RouteSpec.Seg.create_Lit(_dafny.Seq.UnicodeFromString(""));
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Seg.Default();
+        }
+      };
+    }
+  }
+
+  $module.Verb = class Verb {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Get() {
+      let $dt = new Verb(0);
+      return $dt;
+    }
+    static create_Head() {
+      let $dt = new Verb(1);
+      return $dt;
+    }
+    static create_Other(name) {
+      let $dt = new Verb(2);
+      $dt.name = name;
+      return $dt;
+    }
+    get is_Get() { return this.$tag === 0; }
+    get is_Head() { return this.$tag === 1; }
+    get is_Other() { return this.$tag === 2; }
+    get dtor_name() { return this.name; }
+    toString() {
+      if (this.$tag === 0) {
+        return "RouteSpec.Verb.Get";
+      } else if (this.$tag === 1) {
+        return "RouteSpec.Verb.Head";
+      } else if (this.$tag === 2) {
+        return "RouteSpec.Verb.Other" + "(" + this.name.toVerbatimString(true) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0;
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.name, other.name);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return RouteSpec.Verb.create_Get();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Verb.Default();
+        }
+      };
+    }
+  }
+
+  $module.TSeg = class TSeg {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_TLit(s) {
+      let $dt = new TSeg(0);
+      $dt.s = s;
+      return $dt;
+    }
+    static create_TVar() {
+      let $dt = new TSeg(1);
+      return $dt;
+    }
+    static create_TRest() {
+      let $dt = new TSeg(2);
+      return $dt;
+    }
+    static create_TMixed(literals, spans) {
+      let $dt = new TSeg(3);
+      $dt.literals = literals;
+      $dt.spans = spans;
+      return $dt;
+    }
+    get is_TLit() { return this.$tag === 0; }
+    get is_TVar() { return this.$tag === 1; }
+    get is_TRest() { return this.$tag === 2; }
+    get is_TMixed() { return this.$tag === 3; }
+    get dtor_s() { return this.s; }
+    get dtor_literals() { return this.literals; }
+    get dtor_spans() { return this.spans; }
+    toString() {
+      if (this.$tag === 0) {
+        return "RouteSpec.TSeg.TLit" + "(" + this.s.toVerbatimString(true) + ")";
+      } else if (this.$tag === 1) {
+        return "RouteSpec.TSeg.TVar";
+      } else if (this.$tag === 2) {
+        return "RouteSpec.TSeg.TRest";
+      } else if (this.$tag === 3) {
+        return "RouteSpec.TSeg.TMixed" + "(" + _dafny.toString(this.literals) + ", " + _dafny.toString(this.spans) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.s, other.s);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else if (this.$tag === 2) {
+        return other.$tag === 2;
+      } else if (this.$tag === 3) {
+        return other.$tag === 3 && _dafny.areEqual(this.literals, other.literals) && this.spans === other.spans;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return RouteSpec.TSeg.create_TLit(_dafny.Seq.UnicodeFromString(""));
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return TSeg.Default();
+        }
+      };
+    }
+  }
+
+  $module.Op = class Op {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Op(verb, template, conditions) {
+      let $dt = new Op(0);
+      $dt.verb = verb;
+      $dt.template = template;
+      $dt.conditions = conditions;
+      return $dt;
+    }
+    get is_Op() { return this.$tag === 0; }
+    get dtor_verb() { return this.verb; }
+    get dtor_template() { return this.template; }
+    get dtor_conditions() { return this.conditions; }
+    toString() {
+      if (this.$tag === 0) {
+        return "RouteSpec.Op.Op" + "(" + _dafny.toString(this.verb) + ", " + _dafny.toString(this.template) + ", " + _dafny.toString(this.conditions) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.verb, other.verb) && _dafny.areEqual(this.template, other.template) && _dafny.areEqual(this.conditions, other.conditions);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return RouteSpec.Op.create_Op(RouteSpec.Verb.Default(), _dafny.Seq.of(), _dafny.ZERO);
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Op.Default();
+        }
+      };
+    }
+  }
+
+  $module.Request = class Request {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Request(verb, path) {
+      let $dt = new Request(0);
+      $dt.verb = verb;
+      $dt.path = path;
+      return $dt;
+    }
+    get is_Request() { return this.$tag === 0; }
+    get dtor_verb() { return this.verb; }
+    get dtor_path() { return this.path; }
+    toString() {
+      if (this.$tag === 0) {
+        return "RouteSpec.Request.Request" + "(" + _dafny.toString(this.verb) + ", " + _dafny.toString(this.path) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.verb, other.verb) && _dafny.areEqual(this.path, other.path);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return RouteSpec.Request.create_Request(RouteSpec.Verb.Default(), _dafny.Seq.of());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Request.Default();
+        }
+      };
+    }
+  }
+
+  $module.Route = class Route {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Route(verb, pattern, ops) {
+      let $dt = new Route(0);
+      $dt.verb = verb;
+      $dt.pattern = pattern;
+      $dt.ops = ops;
+      return $dt;
+    }
+    get is_Route() { return this.$tag === 0; }
+    get dtor_verb() { return this.verb; }
+    get dtor_pattern() { return this.pattern; }
+    get dtor_ops() { return this.ops; }
+    toString() {
+      if (this.$tag === 0) {
+        return "RouteSpec.Route.Route" + "(" + _dafny.toString(this.verb) + ", " + _dafny.toString(this.pattern) + ", " + _dafny.toString(this.ops) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.verb, other.verb) && _dafny.areEqual(this.pattern, other.pattern) && _dafny.areEqual(this.ops, other.ops);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return RouteSpec.Route.create_Route(RouteSpec.Verb.Default(), _dafny.Seq.of(), _dafny.Seq.of());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Route.Default();
+        }
+      };
+    }
+  }
+  return $module;
+})(); // end of module RouteSpec
+let Routes = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "Routes._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static Overlap(p, q) {
+      let _hresult = false;
+      if (((Routes.__default.Max).isLessThan(new BigNumber((p).length))) || ((Routes.__default.Max).isLessThan(new BigNumber((q).length)))) {
+        _hresult = Routes.__default.OverlapStep(p, q);
+        return _hresult;
+      }
+      let _0_i;
+      let _1_m;
+      let _2_n;
+      let _rhs0 = 0;
+      let _rhs1 = (p).length;
+      let _rhs2 = (q).length;
+      _0_i = _rhs0;
+      _1_m = _rhs1;
+      _2_n = _rhs2;
+      while (((_0_i) < (_1_m)) && ((_0_i) < (_2_n))) {
+        if ((((p)[_0_i]).is_Rest) || (((q)[_0_i]).is_Rest)) {
+          _hresult = true;
+          return _hresult;
+        }
+        if ((((p)[_0_i]).is_Lit) && (((q)[_0_i]).is_Lit)) {
+          if (!_dafny.areEqual(((p)[_0_i]).dtor_s, ((q)[_0_i]).dtor_s)) {
+            _hresult = false;
+            return _hresult;
+          }
+        } else if (((p)[_0_i]).is_Lit) {
+          if (_dafny.areEqual(((p)[_0_i]).dtor_s, _dafny.Seq.UnicodeFromString(""))) {
+            _hresult = false;
+            return _hresult;
+          }
+        } else if (((q)[_0_i]).is_Lit) {
+          if (_dafny.areEqual(((q)[_0_i]).dtor_s, _dafny.Seq.UnicodeFromString(""))) {
+            _hresult = false;
+            return _hresult;
+          }
+        }
+        _0_i = (_0_i) + (1);
+      }
+      _hresult = ((_0_i) === (_1_m)) && ((_0_i) === (_2_n));
+      return _hresult;
+      return _hresult;
+    }
+    static OverlapStep(p, q) {
+      if (((new BigNumber((p).length)).isEqualTo(_dafny.ZERO)) || ((new BigNumber((q).length)).isEqualTo(_dafny.ZERO))) {
+        return ((new BigNumber((p).length)).isEqualTo(_dafny.ZERO)) && ((new BigNumber((q).length)).isEqualTo(_dafny.ZERO));
+      } else {
+        let _source0 = _dafny.Tuple.of((p)[_dafny.ZERO], (q)[_dafny.ZERO]);
+        {
+          let _00 = (_source0)[0];
+          if (_00.is_Rest) {
+            return true;
+          }
+        }
+        {
+          let _10 = (_source0)[1];
+          if (_10.is_Rest) {
+            return true;
+          }
+        }
+        {
+          let _01 = (_source0)[0];
+          if (_01.is_Lit) {
+            let _0_s = (_01).s;
+            let _11 = (_source0)[1];
+            if (_11.is_Lit) {
+              let _1_t = (_11).s;
+              return (_dafny.areEqual(_0_s, _1_t)) && (Routes.__default.OverlapStep((p).slice(_dafny.ONE), (q).slice(_dafny.ONE)));
+            }
+          }
+        }
+        {
+          let _02 = (_source0)[0];
+          if (_02.is_Lit) {
+            let _2_s = (_02).s;
+            let _12 = (_source0)[1];
+            if (_12.is_Wild) {
+              return (!_dafny.areEqual(_2_s, _dafny.Seq.UnicodeFromString(""))) && (Routes.__default.OverlapStep((p).slice(_dafny.ONE), (q).slice(_dafny.ONE)));
+            }
+          }
+        }
+        {
+          let _03 = (_source0)[0];
+          if (_03.is_Wild) {
+            let _13 = (_source0)[1];
+            if (_13.is_Lit) {
+              let _3_t = (_13).s;
+              return (!_dafny.areEqual(_3_t, _dafny.Seq.UnicodeFromString(""))) && (Routes.__default.OverlapStep((p).slice(_dafny.ONE), (q).slice(_dafny.ONE)));
+            }
+          }
+        }
+        {
+          let _04 = (_source0)[0];
+          let _14 = (_source0)[1];
+          return Routes.__default.OverlapStep((p).slice(_dafny.ONE), (q).slice(_dafny.ONE));
+        }
+      }
+    };
+    static Fits(t, p) {
+      let _hresult = false;
+      if (((Routes.__default.Max).isLessThan(new BigNumber((t).length))) || ((Routes.__default.Max).isLessThan(new BigNumber((p).length)))) {
+        _hresult = Routes.__default.Overlap(RouteSpec.__default.PatternOf(t), p);
+        return _hresult;
+      }
+      let _0_i;
+      let _1_m;
+      let _2_n;
+      let _rhs0 = 0;
+      let _rhs1 = (t).length;
+      let _rhs2 = (p).length;
+      _0_i = _rhs0;
+      _1_m = _rhs1;
+      _2_n = _rhs2;
+      while (((_0_i) < (_1_m)) && ((_0_i) < (_2_n))) {
+        if (((((t)[_0_i]).is_TRest) || (((t)[_0_i]).is_TMixed)) || (((p)[_0_i]).is_Rest)) {
+          _hresult = true;
+          return _hresult;
+        }
+        if ((((t)[_0_i]).is_TLit) && (((p)[_0_i]).is_Lit)) {
+          if (!_dafny.areEqual(((t)[_0_i]).dtor_s, ((p)[_0_i]).dtor_s)) {
+            _hresult = false;
+            return _hresult;
+          }
+        } else if (((t)[_0_i]).is_TLit) {
+          if (_dafny.areEqual(((t)[_0_i]).dtor_s, _dafny.Seq.UnicodeFromString(""))) {
+            _hresult = false;
+            return _hresult;
+          }
+        } else if (((p)[_0_i]).is_Lit) {
+          if (_dafny.areEqual(((p)[_0_i]).dtor_s, _dafny.Seq.UnicodeFromString(""))) {
+            _hresult = false;
+            return _hresult;
+          }
+        }
+        _0_i = (_0_i) + (1);
+      }
+      _hresult = ((_0_i) === (_1_m)) && ((_0_i) === (_2_n));
+      return _hresult;
+      return _hresult;
+    }
+    static Covers(q, p) {
+      let _hresult = false;
+      if (((Routes.__default.Max).isLessThan(new BigNumber((p).length))) || ((Routes.__default.Max).isLessThan(new BigNumber((q).length)))) {
+        _hresult = Routes.__default.CoversStep(q, p);
+        return _hresult;
+      }
+      let _0_i;
+      let _1_m;
+      let _2_n;
+      let _rhs0 = 0;
+      let _rhs1 = (p).length;
+      let _rhs2 = (q).length;
+      _0_i = _rhs0;
+      _1_m = _rhs1;
+      _2_n = _rhs2;
+      while (((_0_i) < (_1_m)) && ((_0_i) < (_2_n))) {
+        if (((q)[_0_i]).is_Rest) {
+          _hresult = true;
+          return _hresult;
+        }
+        if (((p)[_0_i]).is_Rest) {
+          _hresult = false;
+          return _hresult;
+        }
+        if (((q)[_0_i]).is_Lit) {
+          if ((((p)[_0_i]).is_Wild) || (!_dafny.areEqual(((p)[_0_i]).dtor_s, ((q)[_0_i]).dtor_s))) {
+            _hresult = false;
+            return _hresult;
+          }
+        } else if (((p)[_0_i]).is_Lit) {
+          if (_dafny.areEqual(((p)[_0_i]).dtor_s, _dafny.Seq.UnicodeFromString(""))) {
+            _hresult = false;
+            return _hresult;
+          }
+        }
+        _0_i = (_0_i) + (1);
+      }
+      _hresult = ((_0_i) === (_1_m)) && ((_0_i) === (_2_n));
+      return _hresult;
+      return _hresult;
+    }
+    static CoversStep(q, p) {
+      if (((new BigNumber((p).length)).isEqualTo(_dafny.ZERO)) || ((new BigNumber((q).length)).isEqualTo(_dafny.ZERO))) {
+        return ((new BigNumber((p).length)).isEqualTo(_dafny.ZERO)) && ((new BigNumber((q).length)).isEqualTo(_dafny.ZERO));
+      } else {
+        let _source0 = _dafny.Tuple.of((q)[_dafny.ZERO], (p)[_dafny.ZERO]);
+        {
+          let _00 = (_source0)[0];
+          if (_00.is_Rest) {
+            return true;
+          }
+        }
+        {
+          let _10 = (_source0)[1];
+          if (_10.is_Rest) {
+            return false;
+          }
+        }
+        {
+          let _01 = (_source0)[0];
+          if (_01.is_Lit) {
+            let _0_s = (_01).s;
+            let _11 = (_source0)[1];
+            if (_11.is_Lit) {
+              let _1_t = (_11).s;
+              return (_dafny.areEqual(_0_s, _1_t)) && (Routes.__default.CoversStep((q).slice(_dafny.ONE), (p).slice(_dafny.ONE)));
+            }
+          }
+        }
+        {
+          let _02 = (_source0)[0];
+          if (_02.is_Lit) {
+            let _12 = (_source0)[1];
+            if (_12.is_Wild) {
+              return false;
+            }
+          }
+        }
+        {
+          let _03 = (_source0)[0];
+          if (_03.is_Wild) {
+            let _13 = (_source0)[1];
+            if (_13.is_Lit) {
+              let _2_t = (_13).s;
+              return (!_dafny.areEqual(_2_t, _dafny.Seq.UnicodeFromString(""))) && (Routes.__default.CoversStep((q).slice(_dafny.ONE), (p).slice(_dafny.ONE)));
+            }
+          }
+        }
+        {
+          let _04 = (_source0)[0];
+          let _14 = (_source0)[1];
+          return Routes.__default.CoversStep((q).slice(_dafny.ONE), (p).slice(_dafny.ONE));
+        }
+      }
+    };
+    static Generalize(p, q) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((p).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else if ((((p)[_dafny.ZERO]).is_Rest) || (((q)[_dafny.ZERO]).is_Rest)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of(RouteSpec.Seg.create_Rest()));
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of(((_dafny.areEqual((p)[_dafny.ZERO], (q)[_dafny.ZERO])) ? ((p)[_dafny.ZERO]) : (RouteSpec.Seg.create_Wild()))));
+          let _in0 = (p).slice(_dafny.ONE);
+          let _in1 = (q).slice(_dafny.ONE);
+          p = _in0;
+          q = _in1;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static InsertOp(ops, i, l) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((l).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of(i));
+        } else if (RouteSpec.__default.Precedes(ops, i, (l)[_dafny.ZERO])) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.Concat(_dafny.Seq.of(i), l));
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of((l)[_dafny.ZERO]));
+          let _in0 = ops;
+          let _in1 = i;
+          let _in2 = (l).slice(_dafny.ONE);
+          ops = _in0;
+          i = _in1;
+          l = _in2;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Sort(ops, l) {
+      if ((new BigNumber((l).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of();
+      } else {
+        let _0_r = Routes.__default.Sort(ops, (l).slice(_dafny.ONE));
+        if (_dafny.Seq.contains((l).slice(_dafny.ONE), (l)[_dafny.ZERO])) {
+          return _0_r;
+        } else {
+          return Routes.__default.InsertOp(ops, (l)[_dafny.ZERO], _0_r);
+        }
+      }
+    };
+    static P(ops, i) {
+      return RouteSpec.__default.PatternOf(((ops)[i]).dtor_template);
+    };
+    static Compatible(a, b) {
+      return (((!_dafny.areEqual((a).dtor_verb, (b).dtor_verb)) || (!(Routes.__default.Overlap((a).dtor_pattern, (b).dtor_pattern)))) || (Routes.__default.Covers((a).dtor_pattern, (b).dtor_pattern))) || (Routes.__default.Covers((b).dtor_pattern, (a).dtor_pattern));
+    };
+    static FindClash(r, rs, from) {
+      let k = _dafny.ZERO;
+      if ((Routes.__default.Max).isLessThan(new BigNumber((rs).length))) {
+        if ((((from).isEqualTo(new BigNumber((rs).length))) || (_dafny.areEqual((rs)[from], r))) || (!(Routes.__default.Compatible(r, (rs)[from])))) {
+          k = from;
+        } else {
+          k = Routes.__default.FindClash(r, rs, (from).plus(_dafny.ONE));
+        }
+        return k;
+      }
+      let _0_i;
+      let _1_n;
+      let _rhs0 = (from).toNumber();
+      let _rhs1 = (rs).length;
+      _0_i = _rhs0;
+      _1_n = _rhs1;
+      while ((((_0_i) < (_1_n)) && (!_dafny.areEqual((rs)[_0_i], r))) && (Routes.__default.Compatible(r, (rs)[_0_i]))) {
+        _0_i = (_0_i) + (1);
+      }
+      k = new BigNumber(_0_i);
+      return k;
+    }
+    static Without(rs, k) {
+      return _dafny.Seq.Concat((rs).slice(0, k), (rs).slice((k).plus(_dafny.ONE)));
+    };
+    static Add(r, rs) {
+      let _0_k = Routes.__default.FindClash(r, rs, _dafny.ZERO);
+      if ((_0_k).isEqualTo(new BigNumber((rs).length))) {
+        return _dafny.Seq.Concat(rs, _dafny.Seq.of(r));
+      } else if (_dafny.areEqual((rs)[_0_k], r)) {
+        return rs;
+      } else {
+        let _1_wide = Routes.Reg.create_Reg((r).dtor_verb, Routes.__default.Generalize((r).dtor_pattern, ((rs)[_0_k]).dtor_pattern));
+        let _2_more = Routes.__default.Add(_1_wide, Routes.__default.Without(rs, _0_k));
+        return _2_more;
+      }
+    };
+    static RegsUpTo(ops, n) {
+      let rs = _dafny.Seq.of();
+      rs = _dafny.Seq.of();
+      let _0_i;
+      _0_i = _dafny.ZERO;
+      while ((_0_i).isLessThan(n)) {
+        rs = Routes.__default.Add(Routes.Reg.create_Reg(((ops)[_0_i]).dtor_verb, Routes.__default.P(ops, _0_i)), rs);
+        _0_i = (_0_i).plus(_dafny.ONE);
+      }
+      return rs;
+    }
+    static HeadClash(h, g) {
+      return (((((h).dtor_verb).is_Head) && (((g).dtor_verb).is_Get)) && (Routes.__default.Overlap((g).dtor_pattern, (h).dtor_pattern))) && (!(Routes.__default.Covers((g).dtor_pattern, (h).dtor_pattern)));
+    };
+    static HasStem(p) {
+      return ((_dafny.ONE).isLessThan(new BigNumber((p).length))) && ((((p)[(new BigNumber((p).length)).minus(_dafny.ONE)]).is_Rest) || (_dafny.areEqual((p)[(new BigNumber((p).length)).minus(_dafny.ONE)], RouteSpec.Seg.create_Lit(_dafny.Seq.UnicodeFromString("")))));
+    };
+    static Stem(p) {
+      return (p).slice(0, (new BigNumber((p).length)).minus(_dafny.ONE));
+    };
+    static VerbsMeet(u, v) {
+      return (RouteSpec.__default.VerbAnswers(u, v)) || (RouteSpec.__default.VerbAnswers(v, u));
+    };
+    static Wanted(ops, verb, p) {
+      return _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((ops).length)), false, function (_exists_var_0) {
+        let _0_i = _exists_var_0;
+        return (((_dafny.ZERO).isLessThanOrEqualTo(_0_i)) && ((_0_i).isLessThan(new BigNumber((ops).length)))) && ((Routes.__default.VerbsMeet(((ops)[_0_i]).dtor_verb, verb)) && (Routes.__default.Overlap(Routes.__default.P(ops, _0_i), p)));
+      });
+    };
+    static Pinned(rs, verb, p) {
+      return _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((rs).length)), false, function (_exists_var_0) {
+        let _0_k = _exists_var_0;
+        return (((_dafny.ZERO).isLessThanOrEqualTo(_0_k)) && ((_0_k).isLessThan(new BigNumber((rs).length)))) && (((RouteSpec.__default.VerbAnswers(((rs)[_0_k]).dtor_verb, verb)) && (!(RouteSpec.__default.EndsInRest(((rs)[_0_k]).dtor_pattern)))) && (Routes.__default.Covers(((rs)[_0_k]).dtor_pattern, p)));
+      });
+    };
+    static MayRedirect(ops, rs, q) {
+      return ((Routes.__default.HasStem((q).dtor_pattern)) && (Routes.__default.Wanted(ops, (q).dtor_verb, Routes.__default.Stem((q).dtor_pattern)))) && (!(Routes.__default.Pinned(rs, (q).dtor_verb, Routes.__default.Stem((q).dtor_pattern))));
+    };
+    static FindDefect(ops, rs, from) {
+      let j = _dafny.ZERO;
+      j = from;
+      while (((j).isLessThan(new BigNumber((rs).length))) && (!(Routes.__default.Defective(ops, rs, j)))) {
+        j = (j).plus(_dafny.ONE);
+      }
+      return j;
+    }
+    static Defective(ops, rs, j) {
+      return ((Routes.__default.FindHead((rs)[j], rs, _dafny.ZERO)).isLessThan(new BigNumber((rs).length))) || (Routes.__default.MayRedirect(ops, rs, (rs)[j]));
+    };
+    static FindHead(g, rs, from) {
+      let i = _dafny.ZERO;
+      if ((Routes.__default.Max).isLessThan(new BigNumber((rs).length))) {
+        if (((from).isEqualTo(new BigNumber((rs).length))) || (Routes.__default.HeadClash((rs)[from], g))) {
+          i = from;
+        } else {
+          i = Routes.__default.FindHead(g, rs, (from).plus(_dafny.ONE));
+        }
+        return i;
+      }
+      let _0_k;
+      let _1_n;
+      let _rhs0 = (from).toNumber();
+      let _rhs1 = (rs).length;
+      _0_k = _rhs0;
+      _1_n = _rhs1;
+      while (((_0_k) < (_1_n)) && (!(Routes.__default.HeadClash((rs)[_0_k], g)))) {
+        _0_k = (_0_k) + (1);
+      }
+      i = new BigNumber(_0_k);
+      return i;
+    }
+    static Settle(ops, rs, fuel) {
+      TAIL_CALL_START: while (true) {
+        let _0_j = Routes.__default.FindDefect(ops, rs, _dafny.ZERO);
+        if ((_0_j).isEqualTo(new BigNumber((rs).length))) {
+          return Spec.Option.create_Some(rs);
+        } else if ((fuel).isEqualTo(_dafny.ZERO)) {
+          return Spec.Option.create_None();
+        } else {
+          let _1_g = (rs)[_0_j];
+          let _2_i = Routes.__default.FindHead(_1_g, rs, _dafny.ZERO);
+          if ((_2_i).isLessThan(new BigNumber((rs).length))) {
+            let _3_wide = Routes.Reg.create_Reg((_1_g).dtor_verb, Routes.__default.Generalize((_1_g).dtor_pattern, ((rs)[_2_i]).dtor_pattern));
+            let _4_more = Routes.__default.Add(_3_wide, Routes.__default.Without(rs, _0_j));
+            let _in0 = ops;
+            let _in1 = _4_more;
+            let _in2 = (fuel).minus(_dafny.ONE);
+            ops = _in0;
+            rs = _in1;
+            fuel = _in2;
+            continue TAIL_CALL_START;
+          } else {
+            let _in3 = ops;
+            let _in4 = Routes.__default.Add(Routes.Reg.create_Reg((_1_g).dtor_verb, Routes.__default.Stem((_1_g).dtor_pattern)), rs);
+            let _in5 = (fuel).minus(_dafny.ONE);
+            ops = _in3;
+            rs = _in4;
+            fuel = _in5;
+            continue TAIL_CALL_START;
+          }
+        }
+      }
+    };
+    static Total(ops, p, i) {
+      return (RouteSpec.__default.Exact((ops)[i])) && (Routes.__default.Covers(Routes.__default.P(ops, i), p));
+    };
+    static Elsewhere(rs, r, p) {
+      let _hresult = false;
+      if ((Routes.__default.Max).isLessThan(new BigNumber((rs).length))) {
+        _hresult = _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((rs).length)), false, function (_exists_var_0) {
+          let _0_j = _exists_var_0;
+          return (((_dafny.ZERO).isLessThanOrEqualTo(_0_j)) && ((_0_j).isLessThan(new BigNumber((rs).length)))) && ((((_dafny.areEqual(((rs)[_0_j]).dtor_verb, (r).dtor_verb)) && (!_dafny.areEqual(((rs)[_0_j]).dtor_pattern, (r).dtor_pattern))) && (Routes.__default.Covers((r).dtor_pattern, ((rs)[_0_j]).dtor_pattern))) && (Routes.__default.Covers(((rs)[_0_j]).dtor_pattern, p)));
+        });
+        return _hresult;
+      }
+      let _1_j;
+      let _2_n;
+      let _rhs0 = 0;
+      let _rhs1 = (rs).length;
+      _1_j = _rhs0;
+      _2_n = _rhs1;
+      while ((_1_j) < (_2_n)) {
+        if ((((Routes.__default.Covers(((rs)[_1_j]).dtor_pattern, p)) && (_dafny.areEqual(((rs)[_1_j]).dtor_verb, (r).dtor_verb))) && (Routes.__default.Covers((r).dtor_pattern, ((rs)[_1_j]).dtor_pattern))) && (!_dafny.areEqual(((rs)[_1_j]).dtor_pattern, (r).dtor_pattern))) {
+          _hresult = true;
+          return _hresult;
+        }
+        _1_j = (_1_j) + (1);
+      }
+      _hresult = false;
+      return _hresult;
+      return _hresult;
+    }
+    static Reaches(ops, rs, r, verb, i) {
+      return ((_dafny.areEqual(((ops)[i]).dtor_verb, verb)) && (Routes.__default.Fits(((ops)[i]).dtor_template, (r).dtor_pattern))) && (!(Routes.__default.Elsewhere(rs, r, Routes.__default.P(ops, i))));
+    };
+    static Reaching(ops, rs, r, verb, n) {
+      let l = _dafny.Seq.of();
+      if ((Routes.__default.Max).isLessThan(n)) {
+        l = _dafny.Seq.Concat(Routes.__default.Reaching(ops, rs, r, verb, (n).minus(_dafny.ONE)), ((Routes.__default.Reaches(ops, rs, r, verb, (n).minus(_dafny.ONE))) ? (_dafny.Seq.of((n).minus(_dafny.ONE))) : (_dafny.Seq.of())));
+        return l;
+      }
+      l = _dafny.Seq.of();
+      let _0_i;
+      let _1_m;
+      let _rhs0 = 0;
+      let _rhs1 = (n).toNumber();
+      _0_i = _rhs0;
+      _1_m = _rhs1;
+      while ((_0_i) < (_1_m)) {
+        if ((_dafny.areEqual(((ops)[_0_i]).dtor_verb, verb)) && (Routes.__default.Fits(((ops)[_0_i]).dtor_template, (r).dtor_pattern))) {
+          if (!(Routes.__default.Elsewhere(rs, r, Routes.__default.P(ops, new BigNumber(_0_i))))) {
+            l = _dafny.Seq.Concat(l, _dafny.Seq.of(new BigNumber(_0_i)));
+          }
+        }
+        _0_i = (_0_i) + (1);
+      }
+      return l;
+    }
+    static Cut(ops, p, l) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((l).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else if (Routes.__default.Total(ops, p, (l)[_dafny.ZERO])) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of((l)[_dafny.ZERO]));
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of((l)[_dafny.ZERO]));
+          let _in0 = ops;
+          let _in1 = p;
+          let _in2 = (l).slice(_dafny.ONE);
+          ops = _in0;
+          p = _in1;
+          l = _in2;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Tried(ops, rs, r, verb) {
+      return Routes.__default.Cut(ops, (r).dtor_pattern, Routes.__default.Sort(ops, Routes.__default.Reaching(ops, rs, r, verb, new BigNumber((ops).length))));
+    };
+    static RouteOf(ops, rs, r) {
+      let _0_own = Routes.__default.Tried(ops, rs, r, (r).dtor_verb);
+      let _1_total = ((_dafny.ZERO).isLessThan(new BigNumber((_0_own).length))) && (Routes.__default.Total(ops, (r).dtor_pattern, (_0_own)[(new BigNumber((_0_own).length)).minus(_dafny.ONE)]));
+      return RouteSpec.Route.create_Route((r).dtor_verb, (r).dtor_pattern, _dafny.Seq.Concat(_0_own, (((((r).dtor_verb).is_Head) && (!(_1_total))) ? (Routes.__default.Tried(ops, rs, r, RouteSpec.Verb.create_Get())) : (_dafny.Seq.of()))));
+    };
+    static RoutesOf(ops, rs) {
+      return _dafny.Seq.Create(new BigNumber((rs).length), ((_0_ops, _1_rs) => function (_2_k) {
+        return Routes.__default.RouteOf(_0_ops, _1_rs, (_1_rs)[_2_k]);
+      })(ops, rs));
+    };
+    static Regs(ops) {
+      return Routes.__default.Settle(ops, Routes.__default.RegsUpTo(ops, new BigNumber((ops).length)), new BigNumber(1000));
+    };
+    static Plan(ops) {
+      let _0_r = Routes.__default.Regs(ops);
+      if ((_0_r).is_None) {
+        return Spec.Option.create_None();
+      } else {
+        return Spec.Option.create_Some(Routes.__default.RoutesOf(ops, (_0_r).dtor_value));
+      }
+    };
+    static Direct(ops, r) {
+      return (((new BigNumber(((r).dtor_ops).length)).isEqualTo(_dafny.ONE)) && ((((r).dtor_ops)[_dafny.ZERO]).isLessThan(new BigNumber((ops).length)))) && (Routes.__default.Total(ops, (r).dtor_pattern, ((r).dtor_ops)[_dafny.ZERO]));
+    };
+    static get Max() {
+      return new BigNumber(4294967295);
+    };
+  };
+
+  $module.u32 = class u32 {
+    constructor () {
+    }
+    _parentTraits() {
+      return [];
+    }
+    static *IntegerRange(lo, hi) {
+      while (lo.isLessThan(hi)) {
+        yield lo.toNumber();
+        lo = lo.plus(1);
+      }
+    }
+    static get Default() {
+      return 0;
+    }
+    static _Is(__source) {
+      let _0_x = new BigNumber(__source);
+      return ((_dafny.ZERO).isLessThanOrEqualTo(_0_x)) && ((_0_x).isLessThan(new BigNumber(4294967296)));
+    }
+  };
+
+  $module.Reg = class Reg {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Reg(verb, pattern) {
+      let $dt = new Reg(0);
+      $dt.verb = verb;
+      $dt.pattern = pattern;
+      return $dt;
+    }
+    get is_Reg() { return this.$tag === 0; }
+    get dtor_verb() { return this.verb; }
+    get dtor_pattern() { return this.pattern; }
+    toString() {
+      if (this.$tag === 0) {
+        return "Routes.Reg.Reg" + "(" + _dafny.toString(this.verb) + ", " + _dafny.toString(this.pattern) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.verb, other.verb) && _dafny.areEqual(this.pattern, other.pattern);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Routes.Reg.create_Reg(RouteSpec.Verb.Default(), _dafny.Seq.of());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Reg.Default();
+        }
+      };
+    }
+  }
+  return $module;
+})(); // end of module Routes
+let ValidateSpec = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "ValidateSpec._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static Found(path, fs) {
+      return _dafny.Seq.Create(new BigNumber((fs).length), ((_0_path, _1_fs) => function (_2_i) {
+        return ValidateSpec.Finding.create_Finding(_dafny.Seq.Concat(_0_path, ((_1_fs)[_2_i]).dtor_path), ((_1_fs)[_2_i]).dtor_what);
+      })(path, fs));
+    };
+    static Sites(sites, chk, v, path) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((sites).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, ValidateSpec.__default.Found(path, (chk)((sites)[_dafny.ZERO], v)));
+          let _in0 = (sites).slice(_dafny.ONE);
+          let _in1 = chk;
+          let _in2 = v;
+          let _in3 = path;
+          sites = _in0;
+          chk = _in1;
+          v = _in2;
+          path = _in3;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Findings(ds, chk, s, v, path) {
+      let _source0 = s;
+      {
+        if (_source0.is_Unchecked) {
+          return _dafny.Seq.of();
+        }
+      }
+      {
+        if (_source0.is_Checked) {
+          let _0_site = (_source0).site;
+          let _1_rest = (_source0).rest;
+          return _dafny.Seq.Concat(ValidateSpec.__default.Found(path, (chk)(_0_site, v)), ValidateSpec.__default.Findings(ds, chk, _1_rest, v, path));
+        }
+      }
+      {
+        if (_source0.is_Named) {
+          let _2_d = (_source0).decl;
+          if (((_2_d).isLessThan(new BigNumber((ds).length))) && ((v).is_Of)) {
+            return ValidateSpec.__default.DeclFindings(ds, chk, (ds)[_2_d], (v).dtor_d, path);
+          } else {
+            return _dafny.Seq.of();
+          }
+        }
+      }
+      {
+        if (_source0.is_Items) {
+          let _3_e = (_source0).elem;
+          if ((v).is_Array) {
+            return ValidateSpec.__default.ItemFindings(ds, chk, _3_e, (v).dtor_items, _dafny.ZERO, path);
+          } else {
+            return _dafny.Seq.of();
+          }
+        }
+      }
+      {
+        if (_source0.is_Entries) {
+          let _4_e = (_source0).elem;
+          if ((v).is_Dict) {
+            return ValidateSpec.__default.EntryFindings(ds, chk, _4_e, _dafny.Seq.of(), (v).dtor_entries, path);
+          } else {
+            return _dafny.Seq.of();
+          }
+        }
+      }
+      {
+        let _5_i = (_source0).inner;
+        if ((v).is_Present) {
+          return ValidateSpec.__default.Findings(ds, chk, _5_i, (v).dtor_v, path);
+        } else {
+          return _dafny.Seq.of();
+        }
+      }
+    };
+    static ItemFindings(ds, chk, e, items, from, path) {
+      if ((new BigNumber((items).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of();
+      } else {
+        return _dafny.Seq.Concat(ValidateSpec.__default.Findings(ds, chk, e, (items)[_dafny.ZERO], _dafny.Seq.Concat(path, _dafny.Seq.of(ValidateSpec.Step.create_Index(from)))), ValidateSpec.__default.ItemFindings(ds, chk, e, (items).slice(_dafny.ONE), (from).plus(_dafny.ONE), path));
+      }
+    };
+    static EntryFindings(ds, chk, e, reserved, entries, path) {
+      if ((new BigNumber((entries).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of();
+      } else {
+        let _let_tmp_rhs0 = (entries)[_dafny.ZERO];
+        let _0_k = (_let_tmp_rhs0)[0];
+        let _1_x = (_let_tmp_rhs0)[1];
+        return _dafny.Seq.Concat(_dafny.Seq.Concat(((_dafny.Seq.contains(reserved, _0_k)) ? (_dafny.Seq.of(ValidateSpec.Finding.create_Finding(_dafny.Seq.Concat(path, _dafny.Seq.of(ValidateSpec.Step.create_Key(_0_k))), ValidateSpec.What.create_Collision()))) : (_dafny.Seq.of())), ValidateSpec.__default.Findings(ds, chk, e, _1_x, _dafny.Seq.Concat(path, _dafny.Seq.of(ValidateSpec.Step.create_Key(_0_k))))), ValidateSpec.__default.EntryFindings(ds, chk, e, reserved, (entries).slice(_dafny.ONE), path));
+      }
+    };
+    static MemberFindings(ds, chk, ms, fields, path) {
+      if (((new BigNumber((ms).length)).isEqualTo(_dafny.ZERO)) || ((new BigNumber((fields).length)).isEqualTo(_dafny.ZERO))) {
+        return _dafny.Seq.of();
+      } else {
+        let _0_x = (fields)[_dafny.ZERO];
+        return _dafny.Seq.Concat(((!(((ms)[_dafny.ZERO]).dtor_optional)) ? (ValidateSpec.__default.Findings(ds, chk, ((ms)[_dafny.ZERO]).dtor_shape, _0_x, _dafny.Seq.Concat(path, _dafny.Seq.of(((ms)[_dafny.ZERO]).dtor_step)))) : ((((_0_x).is_Present) ? (ValidateSpec.__default.Findings(ds, chk, ((ms)[_dafny.ZERO]).dtor_shape, (_0_x).dtor_v, _dafny.Seq.Concat(path, _dafny.Seq.of(((ms)[_dafny.ZERO]).dtor_step)))) : (_dafny.Seq.of())))), ValidateSpec.__default.MemberFindings(ds, chk, (ms).slice(_dafny.ONE), (fields).slice(_dafny.ONE), path));
+      }
+    };
+    static DeclFindings(ds, chk, d, v, path) {
+      return _dafny.Seq.Concat(function () {
+        let _source0 = (d).dtor_body;
+        {
+          if (_source0.is_Alias) {
+            let _0_s = (_source0).shape;
+            return ValidateSpec.__default.Findings(ds, chk, _0_s, v, path);
+          }
+        }
+        {
+          if (_source0.is_Object) {
+            let _1_ms = (_source0).members;
+            let _2_reserved = (_source0).reserved;
+            let _3_additional = (_source0).additional;
+            if (!((v).is_Struct)) {
+              return _dafny.Seq.of();
+            } else {
+              return _dafny.Seq.Concat(ValidateSpec.__default.MemberFindings(ds, chk, _1_ms, (v).dtor_fields, path), (((_3_additional).is_Some) ? (ValidateSpec.__default.EntryFindings(ds, chk, (_3_additional).dtor_value, _2_reserved, (v).dtor_extra, path)) : (_dafny.Seq.of())));
+            }
+          }
+        }
+        {
+          let _4_vs = (_source0).variants;
+          let _5_inner = (_source0).inner;
+          if (!((v).is_Case)) {
+            return _dafny.Seq.of();
+          } else if (((v).dtor_k).isEqualTo(_dafny.ZERO)) {
+            return _dafny.Seq.of(ValidateSpec.Finding.create_Finding(path, ValidateSpec.What.create_Unset()));
+          } else if (((v).dtor_k).isLessThanOrEqualTo(new BigNumber((_4_vs).length))) {
+            return _dafny.Seq.Concat(ValidateSpec.__default.Findings(ds, chk, ((_4_vs)[((v).dtor_k).minus(_dafny.ONE)]).dtor_shape, (v).dtor_held, _dafny.Seq.Concat(path, _5_inner)), ValidateSpec.__default.Sites(((_4_vs)[((v).dtor_k).minus(_dafny.ONE)]).dtor_sites, chk, v, path));
+          } else {
+            return _dafny.Seq.of();
+          }
+        }
+      }(), ValidateSpec.__default.Sites((d).dtor_after, chk, v, path));
+    };
+    static Run(ms, chk, b, v, path) {
+      if ((new BigNumber((b).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of();
+      } else {
+        return _dafny.Seq.Concat(function () {
+          let _source0 = (b)[_dafny.ZERO];
+          {
+            if (_source0.is_Check) {
+              let _0_site = (_source0).site;
+              return ValidateSpec.__default.Found(path, (chk)(_0_site, v));
+            }
+          }
+          {
+            if (_source0.is_Call) {
+              let _1_d = (_source0).decl;
+              if (((_1_d).isLessThan(new BigNumber((ms).length))) && ((v).is_Of)) {
+                return ValidateSpec.__default.RunMethod(ms, chk, (ms)[_1_d], (v).dtor_d, path);
+              } else {
+                return _dafny.Seq.of();
+              }
+            }
+          }
+          {
+            if (_source0.is_ForItems) {
+              let _2_body = (_source0).body;
+              if ((v).is_Array) {
+                return ValidateSpec.__default.RunItems(ms, chk, _2_body, (v).dtor_items, _dafny.ZERO, path);
+              } else {
+                return _dafny.Seq.of();
+              }
+            }
+          }
+          {
+            if (_source0.is_ForEntries) {
+              let _3_body = (_source0).body;
+              if ((v).is_Dict) {
+                return ValidateSpec.__default.RunEntries(ms, chk, _3_body, _dafny.Seq.of(), (v).dtor_entries, path);
+              } else {
+                return _dafny.Seq.of();
+              }
+            }
+          }
+          {
+            let _4_body = (_source0).body;
+            if ((v).is_Present) {
+              return ValidateSpec.__default.Run(ms, chk, _4_body, (v).dtor_v, path);
+            } else {
+              return _dafny.Seq.of();
+            }
+          }
+        }(), ValidateSpec.__default.Run(ms, chk, (b).slice(_dafny.ONE), v, path));
+      }
+    };
+    static RunItems(ms, chk, b, items, from, path) {
+      if ((new BigNumber((items).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of();
+      } else {
+        return _dafny.Seq.Concat(ValidateSpec.__default.Run(ms, chk, b, (items)[_dafny.ZERO], _dafny.Seq.Concat(path, _dafny.Seq.of(ValidateSpec.Step.create_Index(from)))), ValidateSpec.__default.RunItems(ms, chk, b, (items).slice(_dafny.ONE), (from).plus(_dafny.ONE), path));
+      }
+    };
+    static RunEntries(ms, chk, b, reserved, entries, path) {
+      if ((new BigNumber((entries).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of();
+      } else {
+        let _let_tmp_rhs0 = (entries)[_dafny.ZERO];
+        let _0_k = (_let_tmp_rhs0)[0];
+        let _1_x = (_let_tmp_rhs0)[1];
+        return _dafny.Seq.Concat(_dafny.Seq.Concat(((_dafny.Seq.contains(reserved, _0_k)) ? (_dafny.Seq.of(ValidateSpec.Finding.create_Finding(_dafny.Seq.Concat(path, _dafny.Seq.of(ValidateSpec.Step.create_Key(_0_k))), ValidateSpec.What.create_Collision()))) : (_dafny.Seq.of())), ValidateSpec.__default.Run(ms, chk, b, _1_x, _dafny.Seq.Concat(path, _dafny.Seq.of(ValidateSpec.Step.create_Key(_0_k))))), ValidateSpec.__default.RunEntries(ms, chk, b, reserved, (entries).slice(_dafny.ONE), path));
+      }
+    };
+    static RunFields(ms, chk, fs, fields, path) {
+      if ((new BigNumber((fs).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of();
+      } else {
+        let _0_f = (fs)[_dafny.ZERO];
+        return _dafny.Seq.Concat((((new BigNumber((fields).length)).isLessThanOrEqualTo((_0_f).dtor_i)) ? (_dafny.Seq.of()) : (((!((_0_f).dtor_guarded)) ? (ValidateSpec.__default.Run(ms, chk, (_0_f).dtor_body, (fields)[(_0_f).dtor_i], _dafny.Seq.Concat(path, _dafny.Seq.of((_0_f).dtor_step)))) : (((((fields)[(_0_f).dtor_i]).is_Present) ? (ValidateSpec.__default.Run(ms, chk, (_0_f).dtor_body, ((fields)[(_0_f).dtor_i]).dtor_v, _dafny.Seq.Concat(path, _dafny.Seq.of((_0_f).dtor_step)))) : (_dafny.Seq.of())))))), ValidateSpec.__default.RunFields(ms, chk, (fs).slice(_dafny.ONE), fields, path));
+      }
+    };
+    static RunMethod(ms, chk, m, v, path) {
+      return _dafny.Seq.Concat(function () {
+        let _source0 = m;
+        {
+          if (_source0.is_MAlias) {
+            let _0_b = (_source0).body;
+            return ValidateSpec.__default.Run(ms, chk, _0_b, v, path);
+          }
+        }
+        {
+          if (_source0.is_MObject) {
+            let _1_fs = (_source0).fields;
+            let _2_reserved = (_source0).reserved;
+            let _3_extra = (_source0).extra;
+            if (!((v).is_Struct)) {
+              return _dafny.Seq.of();
+            } else {
+              return _dafny.Seq.Concat(ValidateSpec.__default.RunFields(ms, chk, _1_fs, (v).dtor_fields, path), (((_3_extra).is_Some) ? (ValidateSpec.__default.RunEntries(ms, chk, (_3_extra).dtor_value, _2_reserved, (v).dtor_extra, path)) : (_dafny.Seq.of())));
+            }
+          }
+        }
+        {
+          let _4_bodies = (_source0).bodies;
+          let _5_sites = (_source0).sites;
+          let _6_inner = (_source0).inner;
+          if (!((v).is_Case)) {
+            return _dafny.Seq.of();
+          } else if (((v).dtor_k).isEqualTo(_dafny.ZERO)) {
+            return _dafny.Seq.of(ValidateSpec.Finding.create_Finding(path, ValidateSpec.What.create_Unset()));
+          } else if ((((v).dtor_k).isLessThanOrEqualTo(new BigNumber((_4_bodies).length))) && (((v).dtor_k).isLessThanOrEqualTo(new BigNumber((_5_sites).length)))) {
+            return _dafny.Seq.Concat(ValidateSpec.__default.Run(ms, chk, (_4_bodies)[((v).dtor_k).minus(_dafny.ONE)], (v).dtor_held, _dafny.Seq.Concat(path, _6_inner)), ValidateSpec.__default.Sites((_5_sites)[((v).dtor_k).minus(_dafny.ONE)], chk, v, path));
+          } else {
+            return _dafny.Seq.of();
+          }
+        }
+      }(), ValidateSpec.__default.Sites((m).dtor_after, chk, v, path));
+    };
+  };
+
+  $module.Step = class Step {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Key(name) {
+      let $dt = new Step(0);
+      $dt.name = name;
+      return $dt;
+    }
+    static create_Index(i) {
+      let $dt = new Step(1);
+      $dt.i = i;
+      return $dt;
+    }
+    get is_Key() { return this.$tag === 0; }
+    get is_Index() { return this.$tag === 1; }
+    get dtor_name() { return this.name; }
+    get dtor_i() { return this.i; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Step.Key" + "(" + this.name.toVerbatimString(true) + ")";
+      } else if (this.$tag === 1) {
+        return "ValidateSpec.Step.Index" + "(" + _dafny.toString(this.i) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.name, other.name);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.i, other.i);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Step.create_Key(_dafny.Seq.UnicodeFromString(""));
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Step.Default();
+        }
+      };
+    }
+  }
+
+  $module.Shape = class Shape {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Unchecked() {
+      let $dt = new Shape(0);
+      return $dt;
+    }
+    static create_Checked(site, rest) {
+      let $dt = new Shape(1);
+      $dt.site = site;
+      $dt.rest = rest;
+      return $dt;
+    }
+    static create_Named(decl) {
+      let $dt = new Shape(2);
+      $dt.decl = decl;
+      return $dt;
+    }
+    static create_Items(elem) {
+      let $dt = new Shape(3);
+      $dt.elem = elem;
+      return $dt;
+    }
+    static create_Entries(elem) {
+      let $dt = new Shape(4);
+      $dt.elem = elem;
+      return $dt;
+    }
+    static create_OrNull(inner) {
+      let $dt = new Shape(5);
+      $dt.inner = inner;
+      return $dt;
+    }
+    get is_Unchecked() { return this.$tag === 0; }
+    get is_Checked() { return this.$tag === 1; }
+    get is_Named() { return this.$tag === 2; }
+    get is_Items() { return this.$tag === 3; }
+    get is_Entries() { return this.$tag === 4; }
+    get is_OrNull() { return this.$tag === 5; }
+    get dtor_site() { return this.site; }
+    get dtor_rest() { return this.rest; }
+    get dtor_decl() { return this.decl; }
+    get dtor_elem() { return this.elem; }
+    get dtor_inner() { return this.inner; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Shape.Unchecked";
+      } else if (this.$tag === 1) {
+        return "ValidateSpec.Shape.Checked" + "(" + _dafny.toString(this.site) + ", " + _dafny.toString(this.rest) + ")";
+      } else if (this.$tag === 2) {
+        return "ValidateSpec.Shape.Named" + "(" + _dafny.toString(this.decl) + ")";
+      } else if (this.$tag === 3) {
+        return "ValidateSpec.Shape.Items" + "(" + _dafny.toString(this.elem) + ")";
+      } else if (this.$tag === 4) {
+        return "ValidateSpec.Shape.Entries" + "(" + _dafny.toString(this.elem) + ")";
+      } else if (this.$tag === 5) {
+        return "ValidateSpec.Shape.OrNull" + "(" + _dafny.toString(this.inner) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0;
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.site, other.site) && _dafny.areEqual(this.rest, other.rest);
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.decl, other.decl);
+      } else if (this.$tag === 3) {
+        return other.$tag === 3 && _dafny.areEqual(this.elem, other.elem);
+      } else if (this.$tag === 4) {
+        return other.$tag === 4 && _dafny.areEqual(this.elem, other.elem);
+      } else if (this.$tag === 5) {
+        return other.$tag === 5 && _dafny.areEqual(this.inner, other.inner);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Shape.create_Unchecked();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Shape.Default();
+        }
+      };
+    }
+  }
+
+  $module.Member = class Member {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Member(step, optional, shape) {
+      let $dt = new Member(0);
+      $dt.step = step;
+      $dt.optional = optional;
+      $dt.shape = shape;
+      return $dt;
+    }
+    get is_Member() { return this.$tag === 0; }
+    get dtor_step() { return this.step; }
+    get dtor_optional() { return this.optional; }
+    get dtor_shape() { return this.shape; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Member.Member" + "(" + _dafny.toString(this.step) + ", " + _dafny.toString(this.optional) + ", " + _dafny.toString(this.shape) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.step, other.step) && this.optional === other.optional && _dafny.areEqual(this.shape, other.shape);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Member.create_Member(ValidateSpec.Step.Default(), false, ValidateSpec.Shape.Default());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Member.Default();
+        }
+      };
+    }
+  }
+
+  $module.Variant = class Variant {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Variant(shape, sites) {
+      let $dt = new Variant(0);
+      $dt.shape = shape;
+      $dt.sites = sites;
+      return $dt;
+    }
+    get is_Variant() { return this.$tag === 0; }
+    get dtor_shape() { return this.shape; }
+    get dtor_sites() { return this.sites; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Variant.Variant" + "(" + _dafny.toString(this.shape) + ", " + _dafny.toString(this.sites) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.shape, other.shape) && _dafny.areEqual(this.sites, other.sites);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Variant.create_Variant(ValidateSpec.Shape.Default(), _dafny.Seq.of());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Variant.Default();
+        }
+      };
+    }
+  }
+
+  $module.Body = class Body {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Alias(shape) {
+      let $dt = new Body(0);
+      $dt.shape = shape;
+      return $dt;
+    }
+    static create_Object(members, reserved, additional) {
+      let $dt = new Body(1);
+      $dt.members = members;
+      $dt.reserved = reserved;
+      $dt.additional = additional;
+      return $dt;
+    }
+    static create_Union(variants, inner) {
+      let $dt = new Body(2);
+      $dt.variants = variants;
+      $dt.inner = inner;
+      return $dt;
+    }
+    get is_Alias() { return this.$tag === 0; }
+    get is_Object() { return this.$tag === 1; }
+    get is_Union() { return this.$tag === 2; }
+    get dtor_shape() { return this.shape; }
+    get dtor_members() { return this.members; }
+    get dtor_reserved() { return this.reserved; }
+    get dtor_additional() { return this.additional; }
+    get dtor_variants() { return this.variants; }
+    get dtor_inner() { return this.inner; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Body.Alias" + "(" + _dafny.toString(this.shape) + ")";
+      } else if (this.$tag === 1) {
+        return "ValidateSpec.Body.Object" + "(" + _dafny.toString(this.members) + ", " + _dafny.toString(this.reserved) + ", " + _dafny.toString(this.additional) + ")";
+      } else if (this.$tag === 2) {
+        return "ValidateSpec.Body.Union" + "(" + _dafny.toString(this.variants) + ", " + _dafny.toString(this.inner) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.shape, other.shape);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.members, other.members) && _dafny.areEqual(this.reserved, other.reserved) && _dafny.areEqual(this.additional, other.additional);
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.variants, other.variants) && _dafny.areEqual(this.inner, other.inner);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Body.create_Alias(ValidateSpec.Shape.Default());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Body.Default();
+        }
+      };
+    }
+  }
+
+  $module.Decl = class Decl {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Decl(body, after) {
+      let $dt = new Decl(0);
+      $dt.body = body;
+      $dt.after = after;
+      return $dt;
+    }
+    get is_Decl() { return this.$tag === 0; }
+    get dtor_body() { return this.body; }
+    get dtor_after() { return this.after; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Decl.Decl" + "(" + _dafny.toString(this.body) + ", " + _dafny.toString(this.after) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.body, other.body) && _dafny.areEqual(this.after, other.after);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Decl.create_Decl(ValidateSpec.Body.Default(), _dafny.Seq.of());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Decl.Default();
+        }
+      };
+    }
+  }
+
+  $module.Val = class Val {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Atom(id) {
+      let $dt = new Val(0);
+      $dt.id = id;
+      return $dt;
+    }
+    static create_Absent() {
+      let $dt = new Val(1);
+      return $dt;
+    }
+    static create_Present(v) {
+      let $dt = new Val(2);
+      $dt.v = v;
+      return $dt;
+    }
+    static create_Array(items) {
+      let $dt = new Val(3);
+      $dt.items = items;
+      return $dt;
+    }
+    static create_Dict(entries) {
+      let $dt = new Val(4);
+      $dt.entries = entries;
+      return $dt;
+    }
+    static create_Struct(fields, extra) {
+      let $dt = new Val(5);
+      $dt.fields = fields;
+      $dt.extra = extra;
+      return $dt;
+    }
+    static create_Case(k, held) {
+      let $dt = new Val(6);
+      $dt.k = k;
+      $dt.held = held;
+      return $dt;
+    }
+    static create_Of(d) {
+      let $dt = new Val(7);
+      $dt.d = d;
+      return $dt;
+    }
+    get is_Atom() { return this.$tag === 0; }
+    get is_Absent() { return this.$tag === 1; }
+    get is_Present() { return this.$tag === 2; }
+    get is_Array() { return this.$tag === 3; }
+    get is_Dict() { return this.$tag === 4; }
+    get is_Struct() { return this.$tag === 5; }
+    get is_Case() { return this.$tag === 6; }
+    get is_Of() { return this.$tag === 7; }
+    get dtor_id() { return this.id; }
+    get dtor_v() { return this.v; }
+    get dtor_items() { return this.items; }
+    get dtor_entries() { return this.entries; }
+    get dtor_fields() { return this.fields; }
+    get dtor_extra() { return this.extra; }
+    get dtor_k() { return this.k; }
+    get dtor_held() { return this.held; }
+    get dtor_d() { return this.d; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Val.Atom" + "(" + _dafny.toString(this.id) + ")";
+      } else if (this.$tag === 1) {
+        return "ValidateSpec.Val.Absent";
+      } else if (this.$tag === 2) {
+        return "ValidateSpec.Val.Present" + "(" + _dafny.toString(this.v) + ")";
+      } else if (this.$tag === 3) {
+        return "ValidateSpec.Val.Array" + "(" + _dafny.toString(this.items) + ")";
+      } else if (this.$tag === 4) {
+        return "ValidateSpec.Val.Dict" + "(" + _dafny.toString(this.entries) + ")";
+      } else if (this.$tag === 5) {
+        return "ValidateSpec.Val.Struct" + "(" + _dafny.toString(this.fields) + ", " + _dafny.toString(this.extra) + ")";
+      } else if (this.$tag === 6) {
+        return "ValidateSpec.Val.Case" + "(" + _dafny.toString(this.k) + ", " + _dafny.toString(this.held) + ")";
+      } else if (this.$tag === 7) {
+        return "ValidateSpec.Val.Of" + "(" + _dafny.toString(this.d) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.id, other.id);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.v, other.v);
+      } else if (this.$tag === 3) {
+        return other.$tag === 3 && _dafny.areEqual(this.items, other.items);
+      } else if (this.$tag === 4) {
+        return other.$tag === 4 && _dafny.areEqual(this.entries, other.entries);
+      } else if (this.$tag === 5) {
+        return other.$tag === 5 && _dafny.areEqual(this.fields, other.fields) && _dafny.areEqual(this.extra, other.extra);
+      } else if (this.$tag === 6) {
+        return other.$tag === 6 && _dafny.areEqual(this.k, other.k) && _dafny.areEqual(this.held, other.held);
+      } else if (this.$tag === 7) {
+        return other.$tag === 7 && _dafny.areEqual(this.d, other.d);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Val.create_Atom(_dafny.ZERO);
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Val.Default();
+        }
+      };
+    }
+  }
+
+  $module.What = class What {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Violated(report) {
+      let $dt = new What(0);
+      $dt.report = report;
+      return $dt;
+    }
+    static create_Collision() {
+      let $dt = new What(1);
+      return $dt;
+    }
+    static create_Unset() {
+      let $dt = new What(2);
+      return $dt;
+    }
+    static create_Other(name) {
+      let $dt = new What(3);
+      $dt.name = name;
+      return $dt;
+    }
+    get is_Violated() { return this.$tag === 0; }
+    get is_Collision() { return this.$tag === 1; }
+    get is_Unset() { return this.$tag === 2; }
+    get is_Other() { return this.$tag === 3; }
+    get dtor_report() { return this.report; }
+    get dtor_name() { return this.name; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.What.Violated" + "(" + _dafny.toString(this.report) + ")";
+      } else if (this.$tag === 1) {
+        return "ValidateSpec.What.Collision";
+      } else if (this.$tag === 2) {
+        return "ValidateSpec.What.Unset";
+      } else if (this.$tag === 3) {
+        return "ValidateSpec.What.Other" + "(" + this.name.toVerbatimString(true) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.report, other.report);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else if (this.$tag === 2) {
+        return other.$tag === 2;
+      } else if (this.$tag === 3) {
+        return other.$tag === 3 && _dafny.areEqual(this.name, other.name);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.What.create_Violated(Spec.Report.Default());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return What.Default();
+        }
+      };
+    }
+  }
+
+  $module.Finding = class Finding {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Finding(path, what) {
+      let $dt = new Finding(0);
+      $dt.path = path;
+      $dt.what = what;
+      return $dt;
+    }
+    get is_Finding() { return this.$tag === 0; }
+    get dtor_path() { return this.path; }
+    get dtor_what() { return this.what; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Finding.Finding" + "(" + _dafny.toString(this.path) + ", " + _dafny.toString(this.what) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.path, other.path) && _dafny.areEqual(this.what, other.what);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Finding.create_Finding(_dafny.Seq.of(), ValidateSpec.What.Default());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Finding.Default();
+        }
+      };
+    }
+  }
+
+  $module.Site = class Site {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Constraints(t, c) {
+      let $dt = new Site(0);
+      $dt.t = t;
+      $dt.c = c;
+      return $dt;
+    }
+    static create_Open() {
+      let $dt = new Site(1);
+      return $dt;
+    }
+    get is_Constraints() { return this.$tag === 0; }
+    get is_Open() { return this.$tag === 1; }
+    get dtor_t() { return this.t; }
+    get dtor_c() { return this.c; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Site.Constraints" + "(" + _dafny.toString(this.t) + ", " + _dafny.toString(this.c) + ")";
+      } else if (this.$tag === 1) {
+        return "ValidateSpec.Site.Open";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.t, other.t) && _dafny.areEqual(this.c, other.c);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Site.create_Constraints(GoModel.GoType.Default(), Spec.Constraints.Default());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Site.Default();
+        }
+      };
+    }
+  }
+
+  $module.Stmt = class Stmt {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Check(site) {
+      let $dt = new Stmt(0);
+      $dt.site = site;
+      return $dt;
+    }
+    static create_Call(decl) {
+      let $dt = new Stmt(1);
+      $dt.decl = decl;
+      return $dt;
+    }
+    static create_ForItems(body) {
+      let $dt = new Stmt(2);
+      $dt.body = body;
+      return $dt;
+    }
+    static create_ForEntries(body) {
+      let $dt = new Stmt(3);
+      $dt.body = body;
+      return $dt;
+    }
+    static create_IfSet(body) {
+      let $dt = new Stmt(4);
+      $dt.body = body;
+      return $dt;
+    }
+    get is_Check() { return this.$tag === 0; }
+    get is_Call() { return this.$tag === 1; }
+    get is_ForItems() { return this.$tag === 2; }
+    get is_ForEntries() { return this.$tag === 3; }
+    get is_IfSet() { return this.$tag === 4; }
+    get dtor_site() { return this.site; }
+    get dtor_decl() { return this.decl; }
+    get dtor_body() { return this.body; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Stmt.Check" + "(" + _dafny.toString(this.site) + ")";
+      } else if (this.$tag === 1) {
+        return "ValidateSpec.Stmt.Call" + "(" + _dafny.toString(this.decl) + ")";
+      } else if (this.$tag === 2) {
+        return "ValidateSpec.Stmt.ForItems" + "(" + _dafny.toString(this.body) + ")";
+      } else if (this.$tag === 3) {
+        return "ValidateSpec.Stmt.ForEntries" + "(" + _dafny.toString(this.body) + ")";
+      } else if (this.$tag === 4) {
+        return "ValidateSpec.Stmt.IfSet" + "(" + _dafny.toString(this.body) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.site, other.site);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.decl, other.decl);
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.body, other.body);
+      } else if (this.$tag === 3) {
+        return other.$tag === 3 && _dafny.areEqual(this.body, other.body);
+      } else if (this.$tag === 4) {
+        return other.$tag === 4 && _dafny.areEqual(this.body, other.body);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Stmt.create_Check(_dafny.ZERO);
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Stmt.Default();
+        }
+      };
+    }
+  }
+
+  $module.FieldStmt = class FieldStmt {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_FieldStmt(i, step, guarded, body) {
+      let $dt = new FieldStmt(0);
+      $dt.i = i;
+      $dt.step = step;
+      $dt.guarded = guarded;
+      $dt.body = body;
+      return $dt;
+    }
+    get is_FieldStmt() { return this.$tag === 0; }
+    get dtor_i() { return this.i; }
+    get dtor_step() { return this.step; }
+    get dtor_guarded() { return this.guarded; }
+    get dtor_body() { return this.body; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.FieldStmt.FieldStmt" + "(" + _dafny.toString(this.i) + ", " + _dafny.toString(this.step) + ", " + _dafny.toString(this.guarded) + ", " + _dafny.toString(this.body) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.i, other.i) && _dafny.areEqual(this.step, other.step) && this.guarded === other.guarded && _dafny.areEqual(this.body, other.body);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.FieldStmt.create_FieldStmt(_dafny.ZERO, ValidateSpec.Step.Default(), false, _dafny.Seq.of());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return FieldStmt.Default();
+        }
+      };
+    }
+  }
+
+  $module.Method = class Method {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_MAlias(body, after) {
+      let $dt = new Method(0);
+      $dt.body = body;
+      $dt.after = after;
+      return $dt;
+    }
+    static create_MObject(fields, reserved, extra, after) {
+      let $dt = new Method(1);
+      $dt.fields = fields;
+      $dt.reserved = reserved;
+      $dt.extra = extra;
+      $dt.after = after;
+      return $dt;
+    }
+    static create_MUnion(bodies, sites, inner, after) {
+      let $dt = new Method(2);
+      $dt.bodies = bodies;
+      $dt.sites = sites;
+      $dt.inner = inner;
+      $dt.after = after;
+      return $dt;
+    }
+    get is_MAlias() { return this.$tag === 0; }
+    get is_MObject() { return this.$tag === 1; }
+    get is_MUnion() { return this.$tag === 2; }
+    get dtor_body() { return this.body; }
+    get dtor_after() { return this.after; }
+    get dtor_fields() { return this.fields; }
+    get dtor_reserved() { return this.reserved; }
+    get dtor_extra() { return this.extra; }
+    get dtor_bodies() { return this.bodies; }
+    get dtor_sites() { return this.sites; }
+    get dtor_inner() { return this.inner; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValidateSpec.Method.MAlias" + "(" + _dafny.toString(this.body) + ", " + _dafny.toString(this.after) + ")";
+      } else if (this.$tag === 1) {
+        return "ValidateSpec.Method.MObject" + "(" + _dafny.toString(this.fields) + ", " + _dafny.toString(this.reserved) + ", " + _dafny.toString(this.extra) + ", " + _dafny.toString(this.after) + ")";
+      } else if (this.$tag === 2) {
+        return "ValidateSpec.Method.MUnion" + "(" + _dafny.toString(this.bodies) + ", " + _dafny.toString(this.sites) + ", " + _dafny.toString(this.inner) + ", " + _dafny.toString(this.after) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.body, other.body) && _dafny.areEqual(this.after, other.after);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.fields, other.fields) && _dafny.areEqual(this.reserved, other.reserved) && _dafny.areEqual(this.extra, other.extra) && _dafny.areEqual(this.after, other.after);
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.bodies, other.bodies) && _dafny.areEqual(this.sites, other.sites) && _dafny.areEqual(this.inner, other.inner) && _dafny.areEqual(this.after, other.after);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValidateSpec.Method.create_MAlias(_dafny.Seq.of(), _dafny.Seq.of());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Method.Default();
+        }
+      };
+    }
+  }
+  return $module;
+})(); // end of module ValidateSpec
+let Validate = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "Validate._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static IsLive(need, site) {
+      return !((site).isLessThan(new BigNumber(((need).dtor_live).length))) || (((need).dtor_live)[site]);
+    };
+    static Live(sites) {
+      return _dafny.Seq.Create(new BigNumber((sites).length), ((_0_sites) => function (_1_n) {
+        return !(((_0_sites)[_1_n]).is_Constraints) || (function (_pat_let0_0) {
+          return function (_2_r) {
+            return !((_2_r).is_Ok) || (!_dafny.areEqual((_2_r).dtor_value, _dafny.Seq.of()));
+          }(_pat_let0_0);
+        }(Lower.__default.Lower(((_0_sites)[_1_n]).dtor_t, ((_0_sites)[_1_n]).dtor_c)));
+      })(sites));
+    };
+    static Gen(need, s) {
+      let _source0 = s;
+      {
+        if (_source0.is_Unchecked) {
+          return _dafny.Seq.of();
+        }
+      }
+      {
+        if (_source0.is_Checked) {
+          let _0_site = (_source0).site;
+          let _1_rest = (_source0).rest;
+          return _dafny.Seq.Concat(((Validate.__default.IsLive(need, _0_site)) ? (_dafny.Seq.of(ValidateSpec.Stmt.create_Check(_0_site))) : (_dafny.Seq.of())), Validate.__default.Gen(need, _1_rest));
+        }
+      }
+      {
+        if (_source0.is_Named) {
+          let _2_d = (_source0).decl;
+          if (((_2_d).isLessThan(new BigNumber(((need).dtor_decls).length))) && (((need).dtor_decls)[_2_d])) {
+            return _dafny.Seq.of(ValidateSpec.Stmt.create_Call(_2_d));
+          } else {
+            return _dafny.Seq.of();
+          }
+        }
+      }
+      {
+        if (_source0.is_Items) {
+          let _3_e = (_source0).elem;
+          let _4_b = Validate.__default.Gen(need, _3_e);
+          if (_dafny.areEqual(_4_b, _dafny.Seq.of())) {
+            return _dafny.Seq.of();
+          } else {
+            return _dafny.Seq.of(ValidateSpec.Stmt.create_ForItems(_4_b));
+          }
+        }
+      }
+      {
+        if (_source0.is_Entries) {
+          let _5_e = (_source0).elem;
+          let _6_b = Validate.__default.Gen(need, _5_e);
+          if (_dafny.areEqual(_6_b, _dafny.Seq.of())) {
+            return _dafny.Seq.of();
+          } else {
+            return _dafny.Seq.of(ValidateSpec.Stmt.create_ForEntries(_6_b));
+          }
+        }
+      }
+      {
+        let _7_i = (_source0).inner;
+        let _8_b = Validate.__default.Gen(need, _7_i);
+        if (_dafny.areEqual(_8_b, _dafny.Seq.of())) {
+          return _dafny.Seq.of();
+        } else {
+          return _dafny.Seq.of(ValidateSpec.Stmt.create_IfSet(_8_b));
+        }
+      }
+    };
+    static GenFields(need, ms, from) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((ms).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else {
+          let _1_b = Validate.__default.Gen(need, ((ms)[_dafny.ZERO]).dtor_shape);
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, ((_dafny.areEqual(_1_b, _dafny.Seq.of())) ? (_dafny.Seq.of()) : (_dafny.Seq.of(ValidateSpec.FieldStmt.create_FieldStmt(from, ((ms)[_dafny.ZERO]).dtor_step, ((ms)[_dafny.ZERO]).dtor_optional, _1_b)))));
+          let _in0 = need;
+          let _in1 = (ms).slice(_dafny.ONE);
+          let _in2 = (from).plus(_dafny.ONE);
+          need = _in0;
+          ms = _in1;
+          from = _in2;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static GenExtra(need, reserved, additional) {
+      if ((additional).is_None) {
+        return Spec.Option.create_None();
+      } else {
+        let _0_b = Validate.__default.Gen(need, (additional).dtor_value);
+        if ((_dafny.areEqual(_0_b, _dafny.Seq.of())) && (_dafny.areEqual(reserved, _dafny.Seq.of()))) {
+          return Spec.Option.create_None();
+        } else {
+          return Spec.Option.create_Some(_0_b);
+        }
+      }
+    };
+    static GenMethod(need, d) {
+      let _source0 = (d).dtor_body;
+      {
+        if (_source0.is_Alias) {
+          let _0_s = (_source0).shape;
+          return ValidateSpec.Method.create_MAlias(Validate.__default.Gen(need, _0_s), (d).dtor_after);
+        }
+      }
+      {
+        if (_source0.is_Object) {
+          let _1_ms = (_source0).members;
+          let _2_reserved = (_source0).reserved;
+          let _3_additional = (_source0).additional;
+          return ValidateSpec.Method.create_MObject(Validate.__default.GenFields(need, _1_ms, _dafny.ZERO), _2_reserved, Validate.__default.GenExtra(need, _2_reserved, _3_additional), (d).dtor_after);
+        }
+      }
+      {
+        let _4_vs = (_source0).variants;
+        let _5_inner = (_source0).inner;
+        return ValidateSpec.Method.create_MUnion(_dafny.Seq.Create(new BigNumber((_4_vs).length), ((_6_need, _7_vs) => function (_8_i) {
+  return Validate.__default.Gen(_6_need, ((_7_vs)[_8_i]).dtor_shape);
+})(need, _4_vs)), _dafny.Seq.Create(new BigNumber((_4_vs).length), ((_9_vs) => function (_10_i) {
+  return ((_9_vs)[_10_i]).dtor_sites;
+})(_4_vs)), _5_inner, (d).dtor_after);
+      }
+    };
+    static GenMethods(need, ds) {
+      return _dafny.Seq.Create(new BigNumber((ds).length), ((_0_need, _1_ds) => function (_2_i) {
+        return Validate.__default.GenMethod(_0_need, (_1_ds)[_2_i]);
+      })(need, ds));
+    };
+    static Reports(m) {
+      return (!_dafny.areEqual((m).dtor_after, _dafny.Seq.of())) || (function () {
+        let _source0 = m;
+        {
+          if (_source0.is_MAlias) {
+            let _0_b = (_source0).body;
+            return !_dafny.areEqual(_0_b, _dafny.Seq.of());
+          }
+        }
+        {
+          if (_source0.is_MObject) {
+            let _1_fs = (_source0).fields;
+            let _2_extra = (_source0).extra;
+            return (!_dafny.areEqual(_1_fs, _dafny.Seq.of())) || ((_2_extra).is_Some);
+          }
+        }
+        {
+          return true;
+        }
+      }());
+    };
+    static Unmarked(marks) {
+      let _0___accumulator = _dafny.ZERO;
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((marks).length)).isEqualTo(_dafny.ZERO)) {
+          return (_dafny.ZERO).plus(_0___accumulator);
+        } else {
+          _0___accumulator = (_0___accumulator).plus((((marks)[_dafny.ZERO]) ? (_dafny.ZERO) : (_dafny.ONE)));
+          let _in0 = (marks).slice(_dafny.ONE);
+          marks = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Mark(need, ds) {
+      return Validate.Need.create_Need((need).dtor_live, _dafny.Seq.Create(new BigNumber((ds).length), ((_0_need, _1_ds) => function (_2_i) {
+  return (((_0_need).dtor_decls)[_2_i]) || (Validate.__default.Reports(Validate.__default.GenMethod(_0_need, (_1_ds)[_2_i])));
+})(need, ds)));
+    };
+    static Fix(need, ds) {
+      let r = Validate.Need.Default();
+      r = need;
+      while (true) {
+        let _0_next;
+        _0_next = Validate.__default.Mark(r, ds);
+        if (_dafny.areEqual(_0_next, r)) {
+          return r;
+        }
+        r = _0_next;
+      }
+      return r;
+    }
+    static Needed(sites, ds) {
+      return Validate.__default.Fix(Validate.Need.create_Need(Validate.__default.Live(sites), _dafny.Seq.Create(new BigNumber((ds).length), function (_0_i) {
+  return false;
+})), ds);
+    };
+  };
+
+  $module.Need = class Need {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Need(live, decls) {
+      let $dt = new Need(0);
+      $dt.live = live;
+      $dt.decls = decls;
+      return $dt;
+    }
+    get is_Need() { return this.$tag === 0; }
+    get dtor_live() { return this.live; }
+    get dtor_decls() { return this.decls; }
+    toString() {
+      if (this.$tag === 0) {
+        return "Validate.Need.Need" + "(" + _dafny.toString(this.live) + ", " + _dafny.toString(this.decls) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.live, other.live) && _dafny.areEqual(this.decls, other.decls);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Validate.Need.create_Need(_dafny.Seq.of(), _dafny.Seq.of());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Need.Default();
+        }
+      };
+    }
+  }
+  return $module;
+})(); // end of module Validate
 let _module = (function() {
   let $module = {};
 
@@ -3065,5 +5477,5 @@ let _module = (function() {
 })(); // end of module _module
 
 // The compiled modules, for src/verified/*.ts.
-const dafny: any = { _dafny, Spec, GoModel, Lower, Merge };
+const dafny: any = { _dafny, Spec, GoModel, Lower, Merge, RouteSpec, Routes, ValidateSpec, Validate };
 export default dafny;

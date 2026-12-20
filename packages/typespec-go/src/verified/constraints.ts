@@ -68,7 +68,7 @@ function optText(s: string | undefined): any {
   return s === undefined ? Spec.Option.create_None() : Spec.Option.create_Some(_dafny.Seq.UnicodeFromString(s));
 }
 
-function goType(t: CheckedType): any {
+export function goType(t: CheckedType): any {
   switch (t.kind) {
     case "string":
       return GoModel.GoType.create_GoString();
@@ -103,7 +103,7 @@ const text = (s: any): string => s.toVerbatimString(false);
 const big = (n: any): bigint => BigInt(n.toFixed());
 const str = (s: string): any => _dafny.Seq.UnicodeFromString(s);
 
-function toDafny(c: DeclaredConstraints): any {
+export function toDafny(c: DeclaredConstraints): any {
   return Spec.Constraints.create_Constraints(
     optNat(c.minLength),
     optNat(c.maxLength),

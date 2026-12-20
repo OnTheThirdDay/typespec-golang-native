@@ -342,12 +342,19 @@ module Lower {
       case _ =>
   }
 
+  // A bound that is dropped holds for every value of the type.
+  lemma VacuousHolds(k: IntKind, s: Slot, b: real, x: int)
+    requires IsBoundSlot(s) && IntVacuous(k, s, b) && Lo(k) <= x <= Hi(k)
+    ensures SatisfiesBound(s, Exact, b, x as real)
+  {}
+
   lemma IntBoundPart(k: IntKind, c: Constraints, s: Slot, text: string, b: real, g: GoValue, v: Value, re: GoMatcher, m: Matcher)
     requires WellFormed(c) && IsBoundSlot(s) && BoundOf(c, s) == Some(text) && ParseDecimal(text) == Some(b)
     requires WellTyped(GoInt(k), g) && Encodes(GoInt(k), g, v) && s in DeclaredSlots(c)
     ensures ReportsAll(IntBoundChecks(k, s, text, b), g, re) == ReportIf(Exact, c, s, v, m)
   {
     var checks := IntBoundChecks(k, s, text, b);
+    if IntVacuous(k, s, b) { VacuousHolds(k, s, b, g.x); }
     if |checks| == 1 { ReportsSingle(checks[0], g, re); }
   }
 
