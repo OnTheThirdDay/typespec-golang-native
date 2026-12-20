@@ -8,6 +8,10 @@ Changes to emitted schemas are called out, including changes of the
 [Pydantic compatibility profile](https://github.com/OnTheThirdDay/typespec-golang-native/blob/master/docs/pydantic-compatibility-profile.md)
 version.
 
+## [0.1.3] - 2026-12-20
+
+No changes to the emitter or emitted schemas. The README is rewritten to be shorter and plainer.
+
 ## [0.1.2] - 2026-12-09
 
 No changes to emitted schemas. The emitter accepts the `TypeSpecGo.@label` and

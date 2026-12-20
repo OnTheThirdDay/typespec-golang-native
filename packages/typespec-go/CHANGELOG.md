@@ -8,6 +8,13 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
+## [0.3.1] - 2026-12-20
+
+No changes to generated code or runtime behaviour. The README is rewritten to be shorter and
+plainer. In the vendored runtime only comments change: those of `tsgo.Unsatisfiable`,
+`tsgo.RatBound`, `tsgo.MinimumRat` and `tsgo.MaximumRat` now say what they check and how
+generated code uses them.
+
 ## [0.3.0] - 2026-12-20
 
 ### Changed
