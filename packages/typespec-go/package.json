@@ -97,6 +97,7 @@
     }
   },
   "dependencies": {
-    "@eslint-community/regexpp": "4.12.3"
+    "@eslint-community/regexpp": "4.12.3",
+    "bignumber.js": "9.3.1"
   }
 }

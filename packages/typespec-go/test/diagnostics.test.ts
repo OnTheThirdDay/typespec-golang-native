@@ -33,6 +33,10 @@ const cases: { name: string; code: string; diag: string; message?: RegExp; optio
   { name: "conflated-numeric-literal", diag: "conflated-numeric-literal", message: /9007199254740997 is represented as 9007199254740995/, code: `${H}model M { a?: int64 = 9007199254740995; b?: int64 = 9007199254740997; }` },
   { name: "conflated-decimal-literal", diag: "conflated-numeric-literal", code: `${H}model M { @minValue(0.1) a: decimal; b?: decimal = 0.10000000000000000001; }` },
   { name: "infinite-type", diag: "infinite-type", code: `${H}model A { b: B; } model B { a: A; }` },
+  // Length and item limits are Go int constants: they must fit int on 32-bit platforms.
+  { name: "length-exceeds-go-int", diag: "unsupported-type", message: /Go int range of 32-bit platforms/, code: `${H}model M { @maxLength(3000000000) a: string; }` },
+  { name: "items-exceeds-go-int", diag: "unsupported-type", message: /Go int range of 32-bit platforms/, code: `${H}model M { @minItems(2147483648) a: string[]; }` },
+  { name: "array-model-items-exceeds-go-int", diag: "unsupported-type", message: /Go int range of 32-bit platforms/, code: `${H}@maxItems(4294967296) model L is string[]; model M { l: L; }` },
   { name: "unknown-decorator", diag: "unsupported-decorator", message: /uniqueItems/, code: `import "@typespec/json-schema";\n${H}model M { @TypeSpec.JsonSchema.uniqueItems tags: string[]; }` },
   { name: "bytes-encoding", diag: "unsupported-encoding", code: `${H}model M { @encode("base32") b: bytes; }` },
   { name: "datetime-encoding-type", diag: "unsupported-encoding", code: `${H}model M { @encode(DateTimeKnownEncoding.unixTimestamp, int8) t: utcDateTime; }` },

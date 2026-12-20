@@ -1,0 +1,5 @@
+includes = ["*.dfy"]
+
+[options]
+unicode-char = true
+allow-axioms = true

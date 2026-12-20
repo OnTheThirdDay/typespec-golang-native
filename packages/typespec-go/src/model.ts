@@ -64,6 +64,7 @@ import { createDiagnostic } from "./lib.js";
 import { exportedName } from "./naming/index.js";
 import { defaultJSON, enumWireValue } from "./values.js";
 import { translateEcmaRegex } from "./regex.js";
+import { type CheckedType, type DeclaredConstraints, type ExactConv, type IntKind, lowerConstraints, mergeDeclared } from "./verified/constraints.js";
 import { hasOneOf, unsupportedDecorators } from "./decorators-allowlist.js";
 
 // ------------------------------------------------------------------------------------------ types
@@ -632,6 +633,7 @@ export class GoModelGenerator {
       const array = arrayType(elem);
       const constraints = { patterns: [], minItems: getMinItems(this.program, m), maxItems: getMaxItems(this.program, m) };
       if (constraints.minItems === undefined && constraints.maxItems === undefined) return array;
+      this.checkLowering(m, checkedType(array), array.expr, constraints);
       return { ...array, hasValidation: () => true, validate: (val, v, out) => {
         this.emitConstraintChecks(array, constraints, val, v, out, m);
         array.validate(val, v, out);
@@ -818,6 +820,13 @@ export class GoModelGenerator {
       const empty = (c.min && c.min.gt(max)) || (c.minExclusive && !c.minExclusive.lt(max)) || (c.max && c.max.lt(min)) || (c.maxExclusive && !c.maxExclusive.gt(min));
       if (empty) this.fail(prop, `its value bounds admit no int64 value, and 'integer-type: int64' maps integer to int64`);
     }
+    this.checkLowering(prop, checkedType(base), base.expr, c);
+  }
+
+  /** Fails unless the verified lowering accepts the constraints (as code generation needs). */
+  private checkLowering(site: Type, t: CheckedType, goType: string, c: Constraints): void {
+    const lowered = lowerConstraints(t, declaredConstraints(c));
+    if (!lowered.ok) this.fail(site, `its constraints cannot be checked on Go type ${goType}: ${lowered.error}`);
   }
 
   constraintsOf(t: Scalar | ModelProperty): Constraints {
@@ -1124,11 +1133,13 @@ export class GoModelGenerator {
     if (found) return found;
     const base = this.declName(m, ctx);
     const suffix = ctx.vis === undefined ? "" : getVisibilitySuffix(ctx.vis, Visibility.All);
+    const constraints: Constraints = { patterns: [], minItems: getMinItems(this.program, m), maxItems: getMaxItems(this.program, m) };
+    this.checkLowering(m, { kind: "slice" }, "[]" + base, constraints);
     const d = this.newDecl("array", m, ctx.vis, base + suffix, this.qualifiersOf(m));
     d.key = this.typeKey(m, suffix);
     d.doc = getDoc(this.program, m);
     this.checkDecorators(m);
-    d.arrayConstraints = { patterns: [], minItems: getMinItems(this.program, m), maxItems: getMaxItems(this.program, m) };
+    d.arrayConstraints = constraints;
     d.arrayElem = this.guard(() => this.typeRef(m.indexer!.value, { ...ctx, hint: base + "Item" }), () => ({ expr: "json.RawMessage", codec: "tsgo.RawCodec", cat: "other", ...noValidation, ...noDefaults }));
     return d;
   }
@@ -1334,138 +1345,114 @@ export class GoModelGenerator {
 
   // ------------------------------------------------------------------ validation helpers
 
-  /** Emits checks for property/scalar-level constraints on a non-null value. */
+  /**
+   * Emits checks for property/scalar-level constraints on a non-null value. The checks come
+   * from the verified lowering (verified/Lower.dfy): this prints each as the runtime helper call
+   * verified/GoModel.dfy models; the regex translation of patterns (src/regex.ts) is outside
+   * the proofs.
+   */
   emitConstraintChecks(t: GoType, c: Constraints, val: string, v: string, out: Code, site: Type): void {
     const core = t.cat === "named" && t.decl?.kind === "scalar" ? t.decl.scalarBase! : t;
     const conv = t.cat === "named" && t.decl?.kind === "scalar" ? `${core.expr}(${val})` : val;
-    if (c.minLength !== undefined) out.line(`tsgo.MinLength(${v}, ${conv}, ${c.minLength})`);
-    if (c.maxLength !== undefined) out.line(`tsgo.MaxLength(${v}, ${conv}, ${c.maxLength})`);
-    for (const pattern of c.patterns) {
-      const r = translateEcmaRegex(pattern);
-      if (!r.ok) {
-        // reported by constraintsOf at collection time; emitting no check here would be fail-open
-        throw new Error(`internal error: untranslatable pattern ${pattern} reached code generation`);
-      } else {
-        let name = [...this.patternSources.entries()].find(([, p]) => p === pattern)?.[0];
-        if (!name) {
-          // Named after the declared pattern, not the registration order: adding a pattern
-          // elsewhere never renames the variables used by unrelated declarations (or files).
-          const hash = createHash("sha256").update(pattern).digest("hex");
-          let n = 8;
-          while (this.patterns.has(`pattern${hash.slice(0, n)}`)) n++;
-          name = `pattern${hash.slice(0, n)}`;
-          this.patterns.set(name, r.pattern);
-          this.patternSources.set(name, pattern);
-        }
-        out.line(`tsgo.Pattern(${v}, ${conv}, ${name})`);
+    const lowered = lowerConstraints(checkedType(core), declaredConstraints(c));
+    if (!lowered.ok) {
+      // checkConstraintTargets and checkItemLimits report these at collection time; emitting no
+      // check here would be fail-open
+      throw new Error(`internal error: constraints of ${safeName(site)} on Go type ${core.expr} reached code generation: ${lowered.error}`);
+    }
+    for (const chk of lowered.checks) {
+      switch (chk.kind) {
+        case "minLength":
+          out.line(`tsgo.MinLength(${v}, ${conv}, ${chk.n})`);
+          break;
+        case "maxLength":
+          out.line(`tsgo.MaxLength(${v}, ${conv}, ${chk.n})`);
+          break;
+        case "pattern":
+          out.line(`tsgo.Pattern(${v}, ${conv}, ${this.patternVar(chk.pattern)})`);
+          break;
+        case "minItems":
+          out.line(`tsgo.MinItems(${v}, ${val}, ${chk.n})`);
+          break;
+        case "maxItems":
+          out.line(`tsgo.MaxItems(${v}, ${val}, ${chk.n})`);
+          break;
+        case "intBound":
+          out.line(`tsgo.${chk.isMax ? "Maximum" : "Minimum"}(${v}, ${conv}, ${chk.int}(${chk.bound}), ${chk.exclusive})`);
+          break;
+        case "floatBound":
+          // chk.text is canonical decimal text (Lower.IsCanonicalDecimal), a Go literal of the
+          // same number; the constant float32(text)/float64(text) is it rounded to the type
+          out.line(`tsgo.${chk.isMax ? "Maximum" : "Minimum"}(${v}, ${conv}, ${chk.f32 ? "float32" : "float64"}(${chk.text}), ${chk.exclusive})`);
+          break;
+        case "exactBound":
+          out.line(`tsgo.${chk.isMax ? "Maximum" : "Minimum"}Rat(${v}, ${exactRat(chk.conv, conv)}, tsgo.RatBound(${goString(chk.text)}), ${chk.exclusive})`);
+          break;
       }
     }
-    if (c.minItems !== undefined) out.line(`tsgo.MinItems(${v}, ${val}, ${c.minItems})`);
-    if (c.maxItems !== undefined) out.line(`tsgo.MaxItems(${v}, ${val}, ${c.maxItems})`);
-    const bounds: [Numeric | undefined, boolean, boolean][] = [
-      [c.min, false, false],
-      [c.minExclusive, true, false],
-      [c.max, false, true],
-      [c.maxExclusive, true, true],
-    ];
-    for (const [b, exclusive, isMax] of bounds) {
-      if (b === undefined) continue;
-      emitBound(core, conv, b, exclusive, isMax, v, out);
+  }
+
+  /** The variable holding the compiled RE2 translation of a declared pattern. */
+  private patternVar(pattern: string): string {
+    const r = translateEcmaRegex(pattern);
+    if (!r.ok) {
+      // reported by constraintsOf at collection time; emitting no check here would be fail-open
+      throw new Error(`internal error: untranslatable pattern ${pattern} reached code generation`);
     }
+    let name = [...this.patternSources.entries()].find(([, p]) => p === pattern)?.[0];
+    if (!name) {
+      // Named after the declared pattern, not the registration order: adding a pattern
+      // elsewhere never renames the variables used by unrelated declarations (or files).
+      const hash = createHash("sha256").update(pattern).digest("hex");
+      let n = 8;
+      while (this.patterns.has(`pattern${hash.slice(0, n)}`)) n++;
+      name = `pattern${hash.slice(0, n)}`;
+      this.patterns.set(name, r.pattern);
+      this.patternSources.set(name, pattern);
+    }
+    return name;
   }
 }
 
 // ------------------------------------------------------------------------------------------ helpers
 
-function emitBound(t: GoType, val: string, b: Numeric, exclusive: boolean, isMax: boolean, v: string, out: Code): void {
-  const fn = isMax ? "Maximum" : "Minimum";
-  const constraint = isMax ? (exclusive ? "exclusiveMaximum" : "maximum") : exclusive ? "exclusiveMinimum" : "minimum";
-  const text = b.toString();
-  if (t.cat === "decimal") {
-    const conv = t.expr === "tsgo.Integer" ? `tsgo.IntegerRat(${val})` : `tsgo.DecimalRat(${val})`;
-    out.line(`tsgo.${fn}Rat(${v}, ${conv}, tsgo.RatBound(${goString(text)}), ${exclusive})`);
-    return;
+function declaredConstraints(c: Constraints): DeclaredConstraints {
+  return {
+    minLength: c.minLength,
+    maxLength: c.maxLength,
+    patterns: c.patterns,
+    minItems: c.minItems,
+    maxItems: c.maxItems,
+    min: c.min?.toString(),
+    minExclusive: c.minExclusive?.toString(),
+    max: c.max?.toString(),
+    maxExclusive: c.maxExclusive?.toString(),
+  };
+}
+
+/** The Go type constraints are checked on, as the verified lowering sees it. */
+function checkedType(t: GoType): CheckedType {
+  if (t.cat === "decimal") return { kind: "big", big: t.expr === "tsgo.Integer" ? "Integer" : "Decimal" };
+  if (t.num) return t.num.startsWith("float") ? { kind: "float", f32: t.num === "float32" } : { kind: "int", int: t.num as IntKind };
+  if (t.cat === "string") return { kind: "string" };
+  if (t.cat === "array") return { kind: "slice" };
+  return { kind: "other" };
+}
+
+/** The value x as a *big.Rat for an exact comparison (GoModel.ExactConv). */
+function exactRat(c: ExactConv, x: string): string {
+  switch (c) {
+    case "integer":
+      return `tsgo.IntegerRat(${x})`;
+    case "decimal":
+      return `tsgo.DecimalRat(${x})`;
+    case "int64":
+      return `new(big.Rat).SetInt64(int64(${x}))`;
+    case "uint64":
+      return `new(big.Rat).SetUint64(uint64(${x}))`;
+    case "float64":
+      return `new(big.Rat).SetFloat64(float64(${x}))`;
   }
-  const num = t.num;
-  if (!num) return;
-  if (num.startsWith("float")) {
-    const f = Number(text);
-    if (Number.isFinite(f) && String(f) === normalizeNumberText(text)) {
-      out.line(`tsgo.${fn}(${v}, float64(${val}), ${floatLiteral(f)}, ${exclusive})`);
-    } else {
-      out.line(`tsgo.${fn}Rat(${v}, new(big.Rat).SetFloat64(float64(${val})), tsgo.RatBound(${goString(text)}), ${exclusive})`);
-    }
-    return;
-  }
-  // Integer Go type: compare exactly, adjusting non-integer and out-of-range bounds.
-  const [lo, hi] = INT_RANGES[num];
-  let bound = ratOf(text);
-  // x >= 1.5 ⇔ x >= 2 ; x > 1.5 ⇔ x >= 2 ; x <= 1.5 ⇔ x <= 1 ; x < 1.5 ⇔ x <= 1
-  let inclusive = !exclusive;
-  let intBound: bigint;
-  if (bound.isInteger) {
-    intBound = bound.num;
-    if (!inclusive) {
-      intBound = isMax ? intBound - 1n : intBound + 1n;
-      inclusive = true;
-    }
-  } else {
-    intBound = isMax ? floorDiv(bound.num, bound.den) : floorDiv(bound.num, bound.den) + 1n;
-    inclusive = true;
-  }
-  if (!isMax && intBound <= lo) return; // every value satisfies it
-  if (isMax && intBound >= hi) return;
-  if ((!isMax && intBound > hi) || (isMax && intBound < lo)) {
-    out.line(`tsgo.Unsatisfiable(${v}, ${goString(constraint)}, ${goString(text)})`);
-    return;
-  }
-  out.line(`tsgo.${fn}(${v}, ${val}, ${num}(${intBound}), false)`);
-  void inclusive;
-}
-
-const INT_RANGES: Record<string, [bigint, bigint]> = {
-  int8: [-128n, 127n],
-  int16: [-32768n, 32767n],
-  int32: [-2147483648n, 2147483647n],
-  int64: [-(2n ** 63n), 2n ** 63n - 1n],
-  uint8: [0n, 255n],
-  uint16: [0n, 65535n],
-  uint32: [0n, 4294967295n],
-  uint64: [0n, 2n ** 64n - 1n],
-};
-
-function floorDiv(a: bigint, b: bigint): bigint {
-  const q = a / b;
-  return (a % b !== 0n && (a < 0n) !== (b < 0n)) ? q - 1n : q;
-}
-
-function ratOf(text: string): { num: bigint; den: bigint; isInteger: boolean } {
-  const m = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(text);
-  if (!m) throw new Error(`invalid numeric ${text}`);
-  const frac = m[3] ?? "";
-  let num = BigInt(m[2] + frac) * (m[1] ? -1n : 1n);
-  let den = 10n ** BigInt(frac.length);
-  const exp = Number(m[4] ?? 0);
-  if (exp > 0) num *= 10n ** BigInt(exp);
-  else if (exp < 0) den *= 10n ** BigInt(-exp);
-  const g = gcd(num < 0n ? -num : num, den);
-  num /= g || 1n;
-  den /= g || 1n;
-  return { num, den, isInteger: den === 1n };
-}
-
-function gcd(a: bigint, b: bigint): bigint {
-  while (b) [a, b] = [b, a % b];
-  return a;
-}
-
-function normalizeNumberText(t: string): string {
-  return String(Number(t));
-}
-
-function floatLiteral(f: number): string {
-  const s = String(f);
-  return /[.eE]/.test(s) ? s : s + ".0";
 }
 
 /** gofmt writes `range *x`, not `range (*x)`. */
@@ -1633,21 +1620,30 @@ export function reachableDecls(types: readonly GoType[]): Set<Decl> {
   return seen;
 }
 
+/**
+ * The constraints of a value declared in two places (a property and its scalar, a scalar and
+ * the scalars it extends), merged by the verified Merge.MergeConstraints: violated exactly
+ * where a or b is.
+ */
 export function mergeConstraints(a: Constraints, b: Constraints): Constraints {
-  const maxN = (x?: number, y?: number) => (x === undefined ? y : y === undefined ? x : Math.max(x, y));
-  const minN = (x?: number, y?: number) => (x === undefined ? y : y === undefined ? x : Math.min(x, y));
-  const maxNum = (x?: Numeric, y?: Numeric) => (x === undefined ? y : y === undefined ? x : x.gt(y) ? x : y);
-  const minNum = (x?: Numeric, y?: Numeric) => (x === undefined ? y : y === undefined ? x : x.lt(y) ? x : y);
+  const m = mergeDeclared(declaredConstraints(a), declaredConstraints(b));
+  // The merged bounds are texts of a's or b's: map them back to those values.
+  const pick = (text: string | undefined, x: Numeric | undefined, y: Numeric | undefined): Numeric | undefined => {
+    if (text === undefined) return undefined;
+    const found = [x, y].find((n) => n !== undefined && n.toString() === text);
+    if (!found) throw new Error(`internal error: merged bound ${text} is not one of the inputs`);
+    return found;
+  };
   return {
-    minLength: maxN(a.minLength, b.minLength),
-    maxLength: minN(a.maxLength, b.maxLength),
-    minItems: maxN(a.minItems, b.minItems),
-    maxItems: minN(a.maxItems, b.maxItems),
-    patterns: [...new Set([...(a.patterns ?? []), ...(b.patterns ?? [])])],
-    min: maxNum(a.min, b.min),
-    minExclusive: maxNum(a.minExclusive, b.minExclusive),
-    max: minNum(a.max, b.max),
-    maxExclusive: minNum(a.maxExclusive, b.maxExclusive),
+    minLength: m.minLength,
+    maxLength: m.maxLength,
+    minItems: m.minItems,
+    maxItems: m.maxItems,
+    patterns: m.patterns,
+    min: pick(m.min, a.min, b.min),
+    minExclusive: pick(m.minExclusive, a.minExclusive, b.minExclusive),
+    max: pick(m.max, a.max, b.max),
+    maxExclusive: pick(m.maxExclusive, a.maxExclusive, b.maxExclusive),
   };
 }
 
