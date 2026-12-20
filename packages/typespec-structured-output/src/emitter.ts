@@ -201,8 +201,8 @@ function matchesRoot(key: string, m: Model): boolean {
 
 /**
  * Options roots and exclude-roots: a name selects the root of that name, or every root declared
- * in that namespace or its sub-namespaces. Each entry must select a root (a mistyped name is an
- * error, never a silently different set of files). Roots left out are still generated as the
+ * in that namespace or its sub-namespaces. Each entry must select a root, so a mistyped name is
+ * an error. Roots left out are still generated as the
  * definitions of the roots that reference them, unchanged.
  */
 function selectRoots(program: Program, all: { model: Model; name?: string }[], options: ResolvedOptions, diagnostics: Diagnostic[]): { model: Model; name?: string }[] {

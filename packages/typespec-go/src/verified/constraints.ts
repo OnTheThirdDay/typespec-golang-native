@@ -3,8 +3,8 @@
 //
 // Trusted: it converts the emitter's view of a value (its Go type, its declared constraints)
 // into the Dafny datatypes, and the results back into plain values (the checks that
-// GoModelGenerator.emitConstraintChecks prints, merged constraints). Keep it a direct
-// transcription.
+// GoModelGenerator.emitConstraintChecks prints, merged constraints). Keep it a plain
+// field-by-field conversion, so that it can be checked by reading.
 import BigNumber from "bignumber.js";
 import dafny from "./dafny.generated.js";
 

@@ -832,7 +832,7 @@ export class GoModelGenerator {
   constraintsOf(t: Scalar | ModelProperty): Constraints {
     const p = this.program;
     // Patterns are checked here, at collection time, so that an untranslatable pattern fails the
-    // compilation before any code is generated (never a silently missing constraint).
+    // compilation before any code is generated.
     const pattern = getPattern(p, t);
     if (pattern !== undefined) {
       const r = translateEcmaRegex(pattern);
@@ -1702,7 +1702,7 @@ export type { EnumMember };
 export { goRawString, docComment };
 
 /**
- * A genuine map type (`Record<T>`), represented as a Go map. Named models with an indexer
+ * A map type (`Record<T>`), represented as a Go map. Named models with an indexer
  * (`model M { ...Record<T> }`, `model M is Record<T>`, closed models) are structs.
  */
 export function isMapType(m: Model): boolean {

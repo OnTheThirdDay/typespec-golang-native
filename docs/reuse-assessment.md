@@ -1,7 +1,7 @@
 # Reuse assessment
 
-This records what was evaluated for reuse, the executable evidence, and the decision. The
-experiments live in [`experiments/`](../experiments) and can be re-run at any time.
+This records which existing code was evaluated for reuse, the evidence, and the decision. The
+experiments are in [`experiments/`](../experiments) and can be run again.
 
 ## 1. `@typespec/json-schema` (1.18.0) for `typespec-structured-output`
 
@@ -46,8 +46,8 @@ semantic problems.
 Reusing the official emitter would mean: invoking a private class or running `$onEmit` against a
 proxied program to capture its output, recomputing `@typespec/asset-emitter`'s internal declaration
 naming to map `$defs` back to TypeSpec types (needed for rows 3, 4, 5, 7, 12, 13), and then rewriting
-nearly every node. What remains genuinely reused would be the ~60-line scalar table and the
-constraint getters — which are themselves calls to public compiler APIs.
+nearly every node. What would remain reused is the ~60-line scalar table and the constraint
+getters, which are calls to public compiler APIs anyway.
 
 So `typespec-structured-output` generates directly from the semantic model using the **same public
 compiler APIs** the official emitter uses (`getMinLength`, `getPattern`, `getFormat`,
@@ -60,9 +60,9 @@ compiler APIs** the official emitter uses (`getMinLength`, `getPattern`, `getFor
 * `src/pydantic/generator.ts` – the type mapping (rows 5–10, 12, 13).
 * `src/profile.ts` – independent OpenAI target validation.
 
-The official emitter is still used, as a **differential oracle**: the test suite checks that leaf
-fragments (scalar `type`/`format`, constraint keywords and values, defaults) agree with
-`@typespec/json-schema` output for the same declarations, so the two cannot drift apart silently.
+The official emitter is still used, as a reference in tests: the keywords of each property
+(scalar `type` and `format`, constraint keywords and values, defaults) must match
+`@typespec/json-schema` output for the same declarations.
 
 ## 2. Go emitter (`typespec-go`)
 
@@ -75,13 +75,13 @@ ogen-go/ogen `3d90c0ca`, oapi-codegen/oapi-codegen `977b0d44`, @typespec/http 1.
 | Overall generator | Azure `typespec-go` | 23k lines; built on `@azure-tools/typespec-client-generator-core` and its own Go codemodel; generates **clients** plus "fake" servers; generated code imports `github.com/Azure/azure-sdk-for-go/sdk/azcore` for serde/null handling. | Not reused as a whole: client-SDK and azcore assumptions, TCGC dependency. |
 | Go naming (reserved words, acronyms, word splitting) | Azure `src/naming/{mappings,naming}.ts` | Self-contained, MIT, tested in production. | **Copied** (`src/naming/naming.ts`, `src/naming/mappings.ts`). |
 | JSON kind probe for unions | Azure `unions.ts` (`probeJSONKind`, `jsonNumberIsFloat`) | 40 lines of Go, MIT. | **Copied** into the runtime (`union.go`). Azure's object-variant matcher (required-field presence heuristics) is *not* used: it accepts values that fail full decoding of the chosen variant. |
-| Sum-type union representation | Azure union struct (one pointer per variant) | Allows several fields set at once (checked only at marshal time). | Same idea, but a single private value + kind so invalid states are unrepresentable. |
+| Sum-type union representation | Azure union struct (one pointer per variant) | Allows several fields set at once (checked only at marshal time). | Same idea, but one private value and a kind, so a value cannot have two variants set. |
 | Parameter style codec (path/query/header/cookie; simple, label, matrix, form, space/pipe delimited, explode) | ogen `uri` package | ~2,000 lines + tests, Apache-2.0, only external dep `go-faster/errors`. Closure-based API suits static code generation. | **Copied** into `runtime/uri` with `go-faster/errors` → stdlib `errors`/`fmt`; upstream tests copied. |
 | Reflection-based param binding | oapi-codegen `runtime.BindStyledParameterWithOptions` | Reflection over OpenAPI-shaped structs; extra deps. | Not used: the generator knows every type statically and emits direct calls into the ogen codec. |
 | Strict server shape | oapi-codegen `strict/strict-interface.tmpl`, `strict-http.tmpl` | Mature, widely used API: `StrictServerInterface`, `<Op>RequestObject`, `<Op>ResponseObject` with `Visit<Op>Response`, `StrictHandlerFunc`/`StrictMiddlewareFunc`, request/response error handlers. | **Adapted** (template text ported to the TypeScript generator, same names/semantics), extended with typed parameters, validation, defaults, auth hooks and body limits. |
-| Validators | ogen `validate` | Flat field-name errors; String validator also enforces `email`/`hostname` formats (TypeSpec `@format` is only a hint); regex via `ogenregex` (extra deps). | Not copied; generated code emits direct checks with JSON-pointer error paths (`runtime/validate.go`, ~150 lines). |
+| Validators | ogen `validate` | Flat field-name errors; String validator also enforces `email`/`hostname` formats (TypeSpec `@format` is only a hint); regex via `ogenregex` (extra deps). | Not copied; generated code calls small check functions that report JSON Pointer paths (`runtime/validate.go`). |
 | Scalar conversions | ogen `conv`, `json` | Built on `go-faster/jx`, `google/uuid`, `shopspring/decimal`; Go-format durations, no RFC 7231 / ISO 8601 durations. | Not copied; TypeSpec encodings implemented on the stdlib. |
 | Optional/nullable | ogen `Opt[T]`/`Nil[T]` generated per type; oapi-codegen pointers + `nullable.Nullable` (map-based) | | Pointers for optional (idiomatic, recursion-safe) + one generic `Nullable[T]`. |
-| HTTP semantics | `@typespec/http` | `getAllHttpServices`, `HttpOperation` parameters/body/responses, `createMetadataInfo` (visibility transforms, payload properties), `resolveRequestVisibility`, `getVisibilitySuffix`, `getAuthenticationForOperation`. | **Used directly**; no re-interpretation of HTTP decorators. |
+| HTTP semantics | `@typespec/http` | `getAllHttpServices`, `HttpOperation` parameters/body/responses, `createMetadataInfo` (visibility transforms, payload properties), `resolveRequestVisibility`, `getVisibilitySuffix`, `getAuthenticationForOperation`. | **Used directly**, rather than reading the HTTP decorators again. |
 | Conformance scenarios | `@typespec/http-specs` | 67 specs with machine-readable `mockapi.js` request/response pairs. | **Reused** as server conformance tests (generated server driven by the scenario requests). |
 | OpenAPI cross-check | `@typespec/openapi3` | | Used in tests as an independent reference for routes, parameters and status codes. |

@@ -2,14 +2,13 @@
 
 [![npm](https://img.shields.io/npm/v/@onthethirdday/typespec-structured-output)](https://www.npmjs.com/package/@onthethirdday/typespec-structured-output)
 
-A language-independent TypeSpec emitter that produces JSON Schemas for
+A TypeSpec emitter that writes JSON Schemas for
 [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
-The schemas are **structurally identical, including key order**, to what Pydantic v2 plus the
-official OpenAI Python SDK send for the equivalent Pydantic model
-(`client.responses.parse(text_format=Model)`), under a documented, versioned
-[compatibility profile](../../docs/pydantic-compatibility-profile.md) (version 3; see its
-[migration notes](../../docs/pydantic-compatibility-profile.md) for output changes from
-version 2). The emitter does not need Python, Go or any other emitter.
+
+Each schema is the same, down to key order, as the schema Pydantic v2 and the OpenAI Python SDK
+send for the equivalent Pydantic model (`client.responses.parse(text_format=Model)`). The exact
+rules are in the [Pydantic compatibility profile](../../docs/pydantic-compatibility-profile.md)
+(version 3; its migration notes list the output changes from version 2).
 
 ## Installation
 
@@ -18,7 +17,7 @@ npm install --save-dev @onthethirdday/typespec-structured-output @typespec/compi
 ```
 
 `@typespec/compiler` is a required peer dependency (TypeSpec 1.18, Node.js ≥ 22).
-`@typespec/versioning` is an optional peer for versioned specifications.
+`@typespec/versioning` is an optional peer, for versioned specifications.
 
 ```tsp
 import "@onthethirdday/typespec-structured-output";
@@ -40,76 +39,138 @@ emit:
   - "@onthethirdday/typespec-structured-output"
 ```
 
-writes `CalendarEvent.json` (to `tsp-output/@onthethirdday/typespec-structured-output` unless
-`emitter-output-dir` is set), ready to use as `text.format.schema` / `response_format.json_schema.schema`.
-The package name starts with `@`, so YAML keys and list entries must be quoted. Diagnostics are
-reported as `@onthethirdday/typespec-structured-output/<code>`.
+This writes `CalendarEvent.json` to `tsp-output/@onthethirdday/typespec-structured-output` (or to
+`emitter-output-dir`). Use it as `text.format.schema` (Responses API) or
+`response_format.json_schema.schema` (Chat Completions).
 
-## Decorator
+The package name starts with `@`, so quote it in YAML keys and list entries. Diagnostics are named
+`@onthethirdday/typespec-structured-output/<code>`.
+
+## Decorators
 
 `@structuredOutput(name?: valueof string)` marks a root model. `name` is the schema name
-(`json_schema.name`); it defaults to the Pydantic class name and must match `^[a-zA-Z0-9_-]{1,64}$`.
+(`json_schema.name`). It defaults to the Pydantic class name and must match
+`^[a-zA-Z0-9_-]{1,64}$`.
 
-`@schemaName("Name")` sets the Pydantic class name of a model or enum, independently of the
-TypeSpec declaration name and of other emitters (it wins over `@friendlyName`): the schema's
-`title`, `$defs` key and `$ref` target, the default root name, and Pydantic's collision handling
-(`Billing__PostalAddress`). On a template declaration it names the generic class
-(`Envelope[Item]`); `model X is Y` does not inherit it. Names are Python identifiers.
+`@schemaName("Name")` sets the Pydantic class name of a model or enum. It takes precedence over
+the TypeSpec name and `@friendlyName`, and does not affect other emitters. The class name is used
+for:
 
-`@defaultFactory` on a property with a default reproduces `Field(default_factory=…)`: the schema
-has no `default`, the property stays optional, and target profile restrictions on defaults still
-apply (the OpenAI profile rejects it instead of dropping the default).
+* the schema's `title`, its `$defs` key and `$ref` targets;
+* the default root name;
+* Pydantic's renaming of colliding names (`Billing__PostalAddress`).
+
+On a template declaration it names the generic class (`Envelope[Item]`). `model X is Y` does not
+inherit it. Names must be Python identifiers.
+
+`@defaultFactory` on a property with a default models `Field(default_factory=…)`: the schema has
+no `default` and the property stays optional. Target profile rules on defaults still apply, so the
+OpenAI profile reports an error.
 
 ## Options
 
 | Option | Default | Meaning |
 |---|---|---|
-| `target-profile` | `openai` | `openai`, `openai-fine-tuned` (no string/number/array constraint keywords) or `none` (no target validation). |
-| `schema-mode` | `strict` | `strict`: output of the SDK's `to_strict_json_schema`; `pydantic`: plain `model_json_schema()`. |
+| `target-profile` | `openai` | `openai`, `openai-fine-tuned` (no string, number or array constraint keywords) or `none` (no target validation). |
+| `schema-mode` | `strict` | `strict`: the output of the SDK's `to_strict_json_schema`. `pydantic`: plain `model_json_schema()`. |
 | `output-format` | `schema` | `schema`, `text-format` (Responses API `text.format`) or `response-format` (Chat Completions). |
-| `optional-properties` | `error` | Policy for `a?: T`: `error`, or `nullable` (= Pydantic `a: T \| None = None`). Never applied implicitly. |
-| `default-values` | `error` | Non-null defaults are outside the documented OpenAI subset: `error`, `omit` (drop the keyword), or `emit` (as Pydantic does; only with `target-profile: none`, never as a way around profile validation). |
-| `mixed-enums` | `pydantic` | `pydantic`: enums and literal unions mixing value types are emitted exactly as Pydantic does (a type-less `enum`, rejected by the OpenAI profiles). `typed-union`: one typed branch per value type (`anyOf`), the documented equivalent of a Pydantic enum with a custom JSON schema. |
-| `scalar-encodings` | `pydantic` | `pydantic`: `bytes`, `numeric`/`decimal` and non-default encodings are rejected (Pydantic's defaults differ from the TypeSpec wire form). `wire`: base64/base64url bytes as canonical-base64 string patterns, `@encode(string)` booleans as `"true"`/`"false"`, decimals as JSON numbers, each with a documented Pydantic annotation. |
-| `api-version` | latest | Version of a `@typespec/versioning` namespace to describe (projected with the official versioning mutators). |
-| `visibility` | — | `Read`, `Create`, `Update`, `Delete` or `Query`: keep only the properties visible in that lifecycle phase, recursively. Without it visibility is not applied (warning). |
+| `optional-properties` | `error` | What to do with `a?: T`: `error`, or `nullable` (Pydantic `a: T \| None = None`). |
+| `default-values` | `error` | Non-null defaults are outside the documented OpenAI subset. `error`; `omit` (leave out the `default` keyword); or `emit` (as Pydantic does, only with `target-profile: none`). |
+| `mixed-enums` | `pydantic` | Enums and literal unions whose values have different types. `pydantic`: as Pydantic emits them, an `enum` without `type`, which the OpenAI profiles reject. `typed-union`: one typed `anyOf` branch per value type, which is what a Pydantic enum with a custom JSON schema produces. |
+| `scalar-encodings` | `pydantic` | `pydantic`: `bytes`, `numeric`/`decimal` and non-default encodings are errors, because Pydantic's defaults differ from TypeSpec's wire format. `wire`: see [Wire encodings](#wire-encodings). |
+| `api-version` | latest | The version of a `@typespec/versioning` namespace to describe. |
+| `visibility` | — | `Read`, `Create`, `Update`, `Delete` or `Query`: keep only the properties visible in that lifecycle phase, at every depth. Without it, visibility is ignored, with a warning. |
 | `emit-all-models` | `false` | Emit every concrete model, not only `@structuredOutput` roots. |
-| `roots` | — | Root selection: only the roots (`@structuredOutput` models, or every model with `emit-all-models`) named here, or declared in a namespace named here (sub-namespaces included), are written as schema files. |
-| `exclude-roots` | — | Roots not written as schema files, by namespace or type name, e.g. the `@structuredOutput` models of an imported library. With `roots` and `exclude-roots`, roots left out stay definitions (`$defs`) of the schemas that reference them, byte-identical to their definitions without the selection, and are validated there; a root left out and not referenced is not generated. An explicit inclusion that is absent in the selected API version is diagnosed. Use TypeSpec identifier spelling for Unicode or backtick-escaped names. Every entry must select a root and the selection must leave one (`root-selection` errors). |
-| `file-layout` | `single` | Directories of the root schema files: `single` (`<Root>.json`), `per-namespace` (`shop/catalog/<Root>.json`) or `per-source-file` (`catalog/products/<Root>.json`, the project `.tsp` file declaring the root). File names, schema contents, `$defs` and key order are identical in every layout. Directory segments are lower-case `[a-z0-9_]`, Windows device names get a trailing `_`, and namespaces or files that normalize to the same directory are numbered in sorted order; roots outside a namespace or the project stay at the top level. Root names stay unique across all directories. The manifest removes the files (and emptied directories) of a previous layout. |
+| `roots` | — | Write only these roots. See [Selecting roots](#selecting-roots). |
+| `exclude-roots` | — | Do not write these roots. See [Selecting roots](#selecting-roots). |
+| `file-layout` | `single` | Where root schema files go. See [File layout](#file-layout). |
 
-## What is checked
+### Wire encodings
 
-1. **Pydantic representation** — generated directly from the TypeSpec semantic model with a port
-   of Pydantic's definition naming/collision remapping, root unpacking, garbage collection and
-   key sorting.
-2. **SDK strict transformation** — a line-by-line port of `_ensure_strict_json_schema` (including
-   its `$ref` unravelling and key ordering).
-3. **Target validation**, independent of 1 and 2 ([OpenAI profile](../../docs/openai-profile.md)):
-   allowed keywords per type, supported formats, root object (no `anyOf`), every property
-   required, `additionalProperties: false`, `$ref` resolution, and the size limits (5,000
-   properties, 10 nesting levels, 120,000 characters of names/enum/const values, 1,000 enum
-   values, the 250-value/15,000-character rule). Violations are diagnostics located at the
-   TypeSpec declaration that produced the offending schema node.
+With `scalar-encodings: wire`, each of these gets a documented Pydantic annotation:
 
-**Closed models** use TypeSpec's native closed object, `...Record<never>` (which the official
-JSON Schema and OpenAPI emitters also read as closed): they are Pydantic models with
-`ConfigDict(extra="forbid")`, so `additionalProperties: false` appears where Pydantic puts it
-(first, by its key sorting) in both schema modes, and the Go emitter rejects their undeclared
-properties. A field or array item of type `Record<never>` uses an empty, closed `EmptyRecord` model.
+* base64 and base64url `bytes`: strings with a canonical base64 pattern;
+* booleans with `@encode(string)`: the strings `"true"` and `"false"`;
+* decimals: JSON numbers.
 
-Every decorator on a reachable type must have a mapping; unknown decorators (e.g.
-`@JsonSchema.uniqueItems`) are errors, so no constraint is dropped silently. Failed compilations
-remove previously emitted schemas.
+### Selecting roots
+
+The roots are the `@structuredOutput` models, or every model with `emit-all-models`. `roots` and
+`exclude-roots` choose which roots are written as schema files. Each entry is a type name or a
+namespace; a namespace includes its sub-namespaces. Use TypeSpec identifier spelling for Unicode
+or backtick-escaped names.
+
+A root that is left out:
+
+* stays a definition (`$defs`) in the schemas that reference it, identical to what it would be
+  without the selection, and is validated there;
+* is not generated at all if nothing references it.
+
+For example, `exclude-roots` can skip the `@structuredOutput` models of an imported library.
+
+It is an error (`root-selection`) when:
+
+* an entry is not a TypeSpec namespace or type name;
+* an entry selects no root;
+* an entry of `roots` selects only roots that are absent in the selected API version;
+* the selection leaves no root.
+
+### File layout
+
+| `file-layout` | Path of a root schema file |
+|---|---|
+| `single` | `<Root>.json` |
+| `per-namespace` | `shop/catalog/<Root>.json` |
+| `per-source-file` | `catalog/products/<Root>.json`, after the project `.tsp` file that declares the root |
+
+Only the directories differ: file names, schema contents, `$defs` and key order are the same in
+every layout.
+
+* Directory names are lower-case `[a-z0-9_]`. Windows device names (`con`, `nul`, …) get a
+  trailing `_`.
+* Namespaces or files whose directory names would be the same are numbered, in sorted order.
+* Roots outside any namespace, or outside the project, stay at the top level.
+* Root names are unique across all directories.
+* When the layout changes, the files and emptied directories of the previous layout are removed.
+
+## How schemas are produced and checked
+
+1. **Pydantic representation.** The emitter builds what Pydantic would build, from the TypeSpec
+   program. It reimplements Pydantic's naming of definitions and renaming of colliding names,
+   root unpacking, removal of unused definitions and key sorting.
+2. **Strict transformation.** In `strict` mode, it applies a port of the SDK's
+   `_ensure_strict_json_schema`, including its `$ref` unravelling and key order.
+3. **Target validation.** A separate check validates the result against the
+   [OpenAI profile](../../docs/openai-profile.md):
+   * the keywords allowed for each type, and the supported formats;
+   * the root is an object, without `anyOf`;
+   * every property is required, and every object has `additionalProperties: false`;
+   * every `$ref` resolves;
+   * the size limits: 5,000 properties, 10 nesting levels, 120,000 characters of names and
+     enum/const values, 1,000 enum values, and the 250-value/15,000-character rule.
+
+   Each violation is reported at the TypeSpec declaration that produced it.
+
+**Closed models** (`...Record<never>`, which the official JSON Schema and OpenAPI emitters also
+treat as closed) are Pydantic models with `ConfigDict(extra="forbid")`. `additionalProperties:
+false` comes first, as Pydantic sorts it, in both schema modes. The Go emitter rejects undeclared
+properties of these models. A field or array item of type `Record<never>` becomes an empty,
+closed `EmptyRecord` model.
+
+Every decorator on a type that is emitted must be supported. An unsupported one (such as
+`@JsonSchema.uniqueItems`) is an error, so no constraint is lost. When compilation fails, schemas
+from an earlier run are removed.
 
 ## Tests
 
-* `test/fixtures/*`: 50 paired TypeSpec/Pydantic cases (including ports of the OpenAI SDK's own
-  `test_pydantic.py` models) compared byte-structurally with committed reference output of
-  Pydantic 2.14.4 + openai 3.59.0, in both `strict` and `pydantic` mode; 34 fail-closed fixtures.
-* `test/oracle.test.ts`: leaf keyword parity with the official `@typespec/json-schema` emitter.
-* `tools/pydantic-reference/generate.py` (Python, only for refreshing fixtures):
-  `npm run refresh:pydantic-fixtures` at the repository root.
-* `npm run test:openai` (opt-in, needs `OPENAI_API_KEY`): submits the emitted OpenAI-profile
-  schemas to the real API and reports each as accepted, rejected or unverified (auth, quota,
-  infrastructure); only full acceptance exits 0. See [openai-profile.md](../../docs/openai-profile.md).
+* `test/fixtures/*`: TypeSpec/Pydantic pairs, compared with committed output of Pydantic 2.14.4
+  and openai 3.59.0 in both schema modes. They include ports of the models in the OpenAI SDK's
+  own `test_pydantic.py`. Further fixtures must be rejected with the expected diagnostics.
+* `test/oracle.test.ts`: the keywords of each property match the official `@typespec/json-schema`
+  emitter.
+* `npm run refresh:pydantic-fixtures` (at the repository root) regenerates the reference output
+  with `tools/pydantic-reference/generate.py`. It needs Python; the tests do not.
+* `npm run test:openai` (optional, needs `OPENAI_API_KEY`) submits the emitted schemas to the
+  OpenAI API. Each is reported as accepted, rejected or unverified (authentication, quota or
+  infrastructure problems). It exits 0 only if all are accepted. See
+  [openai-profile.md](../../docs/openai-profile.md).

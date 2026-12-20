@@ -8,44 +8,22 @@
 | Strict transformation | `openai.lib._pydantic.to_strict_json_schema` |
 | Fixtures | `packages/typespec-structured-output/test/fixtures/*/reference.json` (committed) |
 
-Version 3 maps recursive named lists and dictionaries to Pydantic named type aliases. It also covers class names supplied by `@schemaName`, defaults represented by `@defaultFactory` and Python titlecase for Unicode field aliases. Both reference package versions stay pinned. Existing inline mappings continue to apply to ordinary collections. The title tests cover multi-character titlecase mappings, Greek final sigma, whitespace and aliases containing supplementary characters. JavaScript and the reference Python can have different Unicode data for newly assigned characters.
-
-**Migrating from version 2.** Regenerate committed schemas and review these differences for
-declarations version 2 already accepted:
-
-* Field titles of aliases whose Python titlecase the version 2 approximation got wrong now
-  follow CPython: `ßeta` is `Sseta` (formerly `SSeta`), `ǳone` is `ǲone`, `ΟΣ` is `Ος`,
-  Georgian Mkhedruli keeps its letters, a cased letter without case mapping such as `ʰ` lowers
-  the next letter, U+0085 and U+001C–U+001F are stripped and U+FEFF is kept.
-* A definition name containing a supplementary character gets one `_` per character (formerly
-  two).
-* With `emit-all-models`, a `@structuredOutput` root that is not an object model is reported
-  (`invalid-root`) instead of silently skipped. A `roots` entry whose roots are all absent from the
-  selected `api-version` is reported (`root-selection`), even when other roots remain. `roots` and
-  `exclude-roots` match TypeSpec identifier spelling, so a name that needs backticks in TypeSpec
-  needs them in the option.
-
-Recursive named collections failed (stack overflow) under version 2. They are new mappings, not
-changes.
-
-Version 2 adds a class convention for the value type `Record<never>` and omits uninhabited `never` branches from anonymous union annotations. It preserves version 1 output for declarations previously accepted.
-
 ## Three levels of equivalence
 
-1. **JSON Schema semantic equivalence** — the same set of JSON values validates. Necessary but not
-   sufficient: schemas that are equivalent can still present different information to a model
-   (titles, descriptions, `$defs` names) and influence output ordering.
-2. **Pydantic-compatible representation** — the schema Pydantic produces for the *equivalent
-   Pydantic declaration* defined by this profile (the conventions below fix which declaration is
-   equivalent when several exist).
-3. **Exact structural compatibility** — identical keys, key order, list order and values
-   (numbers compared by value). This is what the fixture tests assert, for `model_json_schema()`
-   and for the SDK's strict output.
+1. **Same validation:** the same JSON values are valid. This is not enough on its own: two such
+   schemas can still show a model different information (titles, descriptions, `$defs` names),
+   which can change its output.
+2. **Pydantic representation:** the schema Pydantic produces for the *equivalent Pydantic
+   declaration*. The conventions below decide which declaration is equivalent when there are
+   several.
+3. **Same structure:** identical keys, key order, list order and values (numbers compared by
+   value). The fixture tests check this, for `model_json_schema()` and for the SDK's strict
+   output.
 
-The emitter targets level 3 for everything it accepts. Where level 3 cannot be reached from the
-information in the TypeSpec program the emitter reports a diagnostic instead of approximating.
-One representational difference is inherent: JSON numbers have no int/float distinction in
-TypeSpec, so `1.0` written in Python is emitted as `1`.
+The emitter produces level 3 for everything it accepts. When the TypeSpec program does not have
+the information for level 3, the emitter reports an error. One difference cannot be avoided:
+TypeSpec numbers do not record whether they are integers or floats, so a Python `1.0` is emitted
+as `1`.
 
 ## Mapping conventions (TypeSpec ↔ equivalent Pydantic declaration)
 
@@ -98,27 +76,57 @@ TypeSpec, so `1.0` written in Python is emitted as `1`.
 | `@versioned` namespace, option `api-version` | the classes of that version's projection (official versioning mutators) |
 | defaults with large or exact numbers | the exact literal text (`= 18446744073709551615`) |
 | `...Record<T>` in a model | `model_config = ConfigDict(extra="allow")` with `__pydantic_extra__: dict[str, T]` |
-| `...Record<never>` in a model (TypeSpec's closed object; the official emitters write `additionalProperties: {not: {}}` / `unevaluatedProperties: {not: {}}`) | `model_config = ConfigDict(extra="forbid")`: `additionalProperties: false` in the model's own schema, sorted with the other keywords (first), in both modes; the SDK strict transformation keeps it there, while ordinary models get it appended last. A property-less `model Empty { ...Record<never>; }` is an empty forbid model. |
+| `...Record<never>` in a model (a closed object; the official emitters write `additionalProperties: {not: {}}` or `unevaluatedProperties: {not: {}}`) | `model_config = ConfigDict(extra="forbid")`. `additionalProperties: false` is in the model's own schema, sorted first with the other keywords, in both modes; the SDK's strict transformation keeps it there, while it adds it last to other models. `model Empty { ...Record<never>; }` is an empty forbid model. |
 | `Record<never>` in a field, collection or generic argument | A shared `class EmptyRecord(BaseModel)` with `model_config = ConfigDict(extra="forbid")` and no fields. Its only JSON value is `{}`. Pydantic uses `EmptyRecord` in the generic title and definitions. |
 | inherited indexers | the nearest indexer in the `extends` chain decides, as inherited `model_config` does: a derived model without one inherits its base's (`forbid` or typed extras); `...Record<T>` reopens a closed base (`extra="allow"`); `...Record<never>` closes an open base (`extra="forbid"`). Spreading a closed model copies the closure. |
 
-## Not representable (diagnostics)
+## Not representable (errors)
 
-`bytes` (Pydantic's default JSON form is UTF-8 text, not base64), `numeric`/`decimal` (Pydantic's
-schema accepts any string) and non-default `@encode`, unless option `scalar-encodings: wire` maps
-them (other encodings remain rejected); fallbacks whose discriminator is not a required plain
-string or already has a pattern, and fallbacks with an envelope; documentation on named unions
-(warning: Pydantic aliases carry none); template arguments without a Pydantic spelling (anonymous
-objects, values; use `@friendlyName`); recursive references with their own metadata in strict
-mode (the SDK's strict transformation raises `RecursionError`);
-fractional literals beyond binary64 precision (Python `float`), numeric literals that the
-TypeSpec 1.18 compiler conflates (two distinct literals rounding to the same double share one
-value in its semantic model), conflicting patterns or formats along a scalar chain, duplicate
-JSON property names, and any decorator without a mapping.
+* `bytes` (Pydantic's default JSON form is UTF-8 text, not base64), `numeric` and `decimal`
+  (Pydantic's schema accepts any string), and non-default `@encode`, unless
+  `scalar-encodings: wire` maps them (other encodings are still errors).
+* Fallbacks whose discriminator is not a required plain string or already has a pattern, and
+  fallbacks with an envelope.
+* Documentation on named unions (a warning: Pydantic aliases have no description).
+* Template arguments with no Pydantic spelling (anonymous objects, values); use `@friendlyName`.
+* Recursive references with their own metadata, in strict mode (the SDK's strict transformation
+  raises `RecursionError`).
+* Fractional literals beyond `float64` precision (Python `float`).
+* Numeric literals that the TypeSpec 1.18 compiler merges (two different literals that round to
+  the same `float64` become one value).
+* Conflicting patterns or formats along a scalar chain.
+* Duplicate JSON property names.
+* Any decorator without a mapping.
 
 ## Versioning the profile
 
-The profile version changes whenever the reference versions change or a convention changes.
-To refresh: update the pins in `tools/pydantic-reference/pyproject.toml`, run
-`npm run refresh:pydantic-fixtures`, review the fixture diff, and run `npm test`. Any changed
-reference output is either reproduced by the emitter or documented as a new profile version.
+The profile version changes whenever the reference versions or a convention change. To refresh:
+update the pins in `tools/pydantic-reference/pyproject.toml`, run
+`npm run refresh:pydantic-fixtures`, review the fixture diff, and run `npm test`. Every change in
+the reference output is either matched by the emitter or documented as a new profile version.
+
+## Version history
+
+**Version 3** maps recursive named lists and dictionaries to Pydantic type aliases. It adds class
+names from `@schemaName`, defaults from `@defaultFactory`, and Python's titlecase for Unicode
+field aliases (tested with multi-character titlecase mappings, Greek final sigma, whitespace and
+supplementary characters; JavaScript and the reference Python can differ for newly assigned
+characters). Other collections are still inlined. Recursive named collections were an error
+(stack overflow) in version 2, so they are new mappings, not changes.
+
+Upgrading from version 2: regenerate committed schemas and review these differences.
+
+* Field titles of aliases follow CPython's titlecase, which version 2 only approximated: `ßeta`
+  is `Sseta` (was `SSeta`), `ǳone` is `ǲone`, `ΟΣ` is `Ος`, Georgian Mkhedruli keeps its letters,
+  a cased letter without a case mapping (such as `ʰ`) lowers the next letter, U+0085 and
+  U+001C–U+001F are removed, and U+FEFF is kept.
+* A definition name with a supplementary character gets one `_` per character (was two).
+* With `emit-all-models`, a `@structuredOutput` root that is not an object model is an error
+  (`invalid-root`); it was skipped.
+* A `roots` entry whose roots are all absent from the selected `api-version` is an error
+  (`root-selection`), even when other roots remain.
+* `roots` and `exclude-roots` use TypeSpec identifier spelling, so a name that needs backticks in
+  TypeSpec needs them in the option.
+
+**Version 2** added a class for the value type `Record<never>` and leaves uninhabited `never`
+branches out of anonymous unions. Output for declarations version 1 accepted is unchanged.

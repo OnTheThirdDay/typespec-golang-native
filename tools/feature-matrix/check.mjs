@@ -41,8 +41,10 @@ for (const f of matrix.features) {
   }
 }
 const icon = { supported: "✅ supported", restricted: "⚠️ restricted", unsupported: "⛔ unsupported", "not-applicable": "— n/a" };
-let md = "# Feature coverage matrix\n\nGenerated from [feature-matrix.json](feature-matrix.json) by `node tools/feature-matrix/check.mjs --write`; every supported or restricted entry is backed by the executable tests listed in the JSON file.\n\n";
-md += `HTTP conformance (@typespec/http-specs): ${JSON.stringify(results.summary)}\n\n`;
+let md = "# Feature coverage matrix\n\nGenerated from [feature-matrix.json](feature-matrix.json) by `node tools/feature-matrix/check.mjs --write`. Each supported or restricted entry lists its tests in the JSON file.\n\n";
+const { specs, scenarios } = results.summary;
+const specCounts = Object.entries(specs).map(([category, n]) => `${n} ${category}`).join(", ");
+md += `HTTP conformance (@typespec/http-specs): specs ${specCounts}; scenarios ${scenarios.passed} passed, ${scenarios.failed} failed, ${scenarios.notApplicable} not applicable.\n\n`;
 let area = "";
 for (const f of matrix.features) {
   if (f.area !== area) {

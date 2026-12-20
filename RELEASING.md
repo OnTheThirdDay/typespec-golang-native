@@ -90,8 +90,8 @@ of a new package needs one publication by other means. Use one of these:
   `npm publish <tarball> --access public` from your machine. A manual publication has no
   provenance. Later versions then come from the workflow.
 
-The publish step passes no token, so a package without a trusted publisher fails to publish.
-Nothing falls back to token authentication silently.
+The publish step passes no token, so a package without a trusted publisher fails to publish;
+there is no fallback to token authentication.
 
 A new trusted publisher configuration must complete one publication within 2 days, or it
 expires. The registry metadata of a version shows how it was published: `npm view

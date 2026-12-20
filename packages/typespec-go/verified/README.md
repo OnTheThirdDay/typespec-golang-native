@@ -121,7 +121,7 @@ The trusted parts are these:
 - the glue and the printer;
 - the Dafny toolchain.
 
-Each piece is small and is a direct transcription.
+Each piece is small, and each mirrors the code it describes line by line, so it can be checked by reading.
 
 ## What is not proven (yet)
 

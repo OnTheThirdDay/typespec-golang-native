@@ -2,9 +2,8 @@ import type { DecoratorApplication, Type } from "@typespec/compiler";
 
 /**
  * Decorators whose effect the generator either maps or that have no influence on the JSON
- * representation. Any other decorator on a reachable type is reported, so that new or
- * library-specific semantics (e.g. `@JsonSchema.uniqueItems`, `@Http.header`) are never
- * silently ignored.
+ * representation. Any other decorator on a reachable type is an error, so that new or
+ * library-specific semantics (e.g. `@JsonSchema.uniqueItems`, `@Http.header`) are not ignored.
  */
 const HANDLED = new Set([
   // documentation / naming (mapped)

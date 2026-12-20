@@ -2,8 +2,8 @@
  * Independent validation of a final schema against the OpenAI Structured Outputs subset.
  *
  * Reference: https://developers.openai.com/api/docs/guides/structured-outputs ("Supported schemas"),
- * profile version `openai-2025-11`. The SDK transformation is *not* a validator; this module
- * checks the result explicitly. See docs/openai-profile.md for the rule list and its sources.
+ * profile version `openai-2025-11`. The SDK transformation does not check its result; this
+ * module does. See docs/openai-profile.md for the rule list and its sources.
  */
 import { isObject, type Json, type JsonObject } from "./json.js";
 import type { TargetProfile } from "./lib.js";

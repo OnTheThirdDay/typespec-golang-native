@@ -60,10 +60,10 @@ export function defaultJSON(program: Program, value: Value, target: Type, onNumb
  * TypeSpec 1.18 interns literal types by their JavaScript value (`createLiteralType` keys
  * `program.literalTypes` with the binary64 `number`), so two distinct literals that round to the
  * same double — e.g. `9007199254740995` and `9007199254740997`, or `0.1` and
- * `0.10000000000000000001` — share one type, and the later one silently takes the earlier one's
+ * `0.10000000000000000001` — share one type, and the later one takes the earlier one's
  * exact value (in literal types, defaults, constraints and examples alike). The source text of
- * every numeric literal is compared with the value of its checked type; mismatches cannot be
- * represented faithfully and are reported by the emitters.
+ * every numeric literal is compared with the value of its checked type; the emitters report
+ * each mismatch as an error.
  */
 export function conflatedNumericLiterals(program: Program): { node: Node; written: string; modelled: string }[] {
   const out: { node: Node; written: string; modelled: string }[] = [];

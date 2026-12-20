@@ -30,7 +30,7 @@
       "feature": "Arbitrary precision (integer, numeric, decimal, decimal128), int64/uint64 extremes",
       "go": {
         "status": "restricted",
-        "notes": "tsgo.Integer (big.Int) and tsgo.Decimal (exact text); decimal128 digits validated; float bounds compared in binary64 or exactly via big.Rat when the bound is not representable. Literals and defaults keep every digit; float literal membership (enums, literal types, unions, text parameters) is checked on the wire token before binary rounding. Exact numbers are bounded (10,000 significant digits, exponent ±10,000) so untrusted input cannot force expensive conversions. Distinct literals that TypeSpec 1.18 conflates are rejected. Option integer-type: int64 maps integer to int64 everywhere (fields, collections, unions, parameters, derived scalars); out-of-range input is rejected, out-of-range defaults and unsatisfiable bounds fail the compilation.",
+        "notes": "tsgo.Integer (big.Int) and tsgo.Decimal (exact text); decimal128 digits validated; float bounds compare the value and the bound after rounding both to the field's float type (use decimal for exact comparison). Literals and defaults keep every digit; float literal membership (enums, literal types, unions, text parameters) is checked on the wire token before binary rounding. Exact numbers are bounded (10,000 significant digits, exponent ±10,000) so untrusted input cannot force expensive conversions. Different literals that TypeSpec 1.18 merges are rejected. Option integer-type: int64 maps integer to int64 everywhere (fields, collections, unions, parameters, derived scalars); out-of-range input is rejected, out-of-range defaults and unsatisfiable bounds fail the compilation.",
         "tests": [
           "packages/typespec-go/test/go/combinations/combinations_test.go#TestNumericPrecisionAndRange",
           "packages/typespec-go/runtime/runtime_test.go#TestDecimalAndInteger",
@@ -315,7 +315,7 @@
       "feature": "Undiscriminated unions, nested unions, ambiguous variants",
       "go": {
         "status": "supported",
-        "notes": "Documented policy: declaration order; the first variant that decodes, validates and re-encodes to JSON equivalent to the input (nested properties and exact numbers included); then the first valid; then the first decodable (Validate reports). Undeclared properties follow unknown-properties, as for plain models. Errors: the variants whose declared constants the input matches are reported (one: its own error and JSON Pointer; several: tsgo.UnionError), bounded and formatted lazily; constants never affect selection.",
+        "notes": "Documented policy: declaration order; the first variant that decodes, validates and re-encodes to JSON equivalent to the input (nested properties and exact numbers included); then the first valid; then the first decodable (Validate reports). Undeclared properties follow unknown-properties, as for plain models. Errors: the variants whose declared constants the input matches are reported (one: its own error and JSON Pointer; several: tsgo.UnionError), bounded and formatted lazily; constants do not affect selection.",
         "tests": [
           "packages/typespec-go/test/go/combinations/combinations_test.go#Overlapping object variants",
           "packages/typespec-go/runtime/runtime_test.go#TestDecodeUnionOrder",
@@ -557,7 +557,7 @@
       "feature": "Length, pattern, numeric bounds (inclusive/exclusive), item counts",
       "go": {
         "status": "restricted",
-        "notes": "Patterns are ECMAScript regular expressions in Unicode mode (JSON Schema 2020-12), parsed with @eslint-community/regexpp and translated to RE2 with identical semantics (code points; \\s and Unicode properties, including scripts, resolved to explicit code-point sets); lookaround, backreferences, lone surrogates, set operations and nested repetitions beyond RE2's limit are rejected.",
+        "notes": "Length, item, pattern and value checks are proven correct with Dafny (packages/typespec-go/verified). Patterns are ECMAScript regular expressions in Unicode mode (JSON Schema 2020-12), parsed with @eslint-community/regexpp and translated to RE2 with the same meaning (code points; \\s and Unicode properties, including scripts, resolved to explicit code-point sets); lookaround, backreferences, lone surrogates, set operations and nested repetitions beyond RE2's limit are rejected.",
         "tests": [
           "packages/typespec-go/test/go/models/models_test.go#TestValidation",
           "packages/typespec-go/test/diagnostics.test.ts#re2-lookahead",
@@ -574,7 +574,7 @@
           "packages/typespec-structured-output/test/fixtures/neg-fine-tuned-constraints/expected-diagnostics.json#target-incompatible",
           "packages/typespec-structured-output/test/emitter.test.ts#keeps item bounds for the openai profile"
         ],
-        "notes": "minItems/maxItems (and the string and number constraints) are kept for the openai profile; openai-fine-tuned reports every such keyword in the final schema as target-incompatible, it never removes one."
+        "notes": "minItems/maxItems (and the string and number constraints) are kept for the openai profile; openai-fine-tuned reports every such keyword in the final schema as target-incompatible; keywords are not removed."
       }
     },
     {
@@ -628,7 +628,7 @@
       "feature": "Namespaces, name collisions, reserved identifiers",
       "go": {
         "status": "supported",
-        "notes": "One Go package; colliding names are namespace-qualified, then numbered; Go keywords and generated identifiers reserved. Union variants and template arguments distinguish genuine maps (Record<T>) from named models with indexers (closed models included); anonymous types are named after the canonical declaring model, independent of visibility variants.",
+        "notes": "One Go package; colliding names are namespace-qualified, then numbered; Go keywords and generated identifiers reserved. Union variants and template arguments distinguish maps (Record<T>) from named models with indexers (closed models included); anonymous types are named after the canonical declaring model, independent of visibility variants.",
         "tests": [
           "packages/typespec-go/test/http-specs/results.json#special-words",
           "packages/typespec-go/test/naming.test.ts#names closed-model variants after the models",
@@ -738,7 +738,7 @@
     {
       "id": "fail-closed",
       "area": "Safety",
-      "feature": "Unknown decorators and semantics fail closed; stale outputs removed",
+      "feature": "Unsupported decorators and constructs are compile errors; stale outputs removed",
       "go": {
         "status": "supported",
         "tests": [
@@ -772,7 +772,7 @@
       },
       "so": {
         "status": "restricted",
-        "notes": "Pydantic float projects to JSON number. JSON Schema cannot express the entire IEEE-754 binary32 value set in the OpenAI subset. Strict schemas require explicit keys, including nullable keys.",
+        "notes": "Pydantic's float becomes a JSON number. JSON Schema cannot express the entire IEEE-754 binary32 value set in the OpenAI subset. Strict schemas require explicit keys, including nullable keys.",
         "tests": [
           "tests/cross-emitter/cross-emitter.test.ts#sampled Structured Outputs instances",
           "tests/cross-emitter/cross-emitter.test.ts#binary32 rounding",
@@ -786,7 +786,7 @@
       "feature": "Routing on net/http.ServeMux (RFC 6570 templates: simple, reserved, label, matrix, path, optional, explode, records, literal query)",
       "go": {
         "status": "restricted",
-        "notes": "Expressions with several variables are supported for required scalar values (not with + or .); prefix modifiers when @maxLength does not exceed the prefix; fragments are never sent to servers.",
+        "notes": "Expressions with several variables are supported for required scalar values (not with + or .); prefix modifiers when @maxLength does not exceed the prefix; fragment expansions are rejected (clients do not send fragments).",
         "tests": [
           "packages/typespec-go/test/http-specs/results.json#\"routes\"",
           "packages/typespec-go/test/http-specs/results.json#parameters/path",
@@ -886,7 +886,7 @@
       "feature": "Streaming: server-sent events, JSON Lines (requests and responses)",
       "go": {
         "status": "restricted",
-        "notes": "iter.Seq bodies, per-item flush, cancellation through the request context, lazy per-item decoding/defaults/validation; an invalid request item fails the request (400) even if the handler stopped reading; with ValidateResponses each response item is validated (500 before the first item, aborted stream after). Union-typed event variants, nested @data envelopes and text events of any type with a text codec are supported; set optional envelope fields are a runtime error (never dropped). Rejected: text events without a text codec, @data envelopes with other required properties.",
+        "notes": "iter.Seq bodies, per-item flush, cancellation through the request context, lazy per-item decoding/defaults/validation; an invalid request item fails the request (400) even if the handler stopped reading; with ValidateResponses each response item is validated (500 before the first item, aborted stream after). Union-typed event variants, nested @data envelopes and text events of any type with a text codec are supported; set optional envelope fields are a runtime error. Rejected: text events without a text codec, @data envelopes with other required properties.",
         "tests": [
           "packages/typespec-go/test/go/streaming/streaming_test.go#TestSSEIsStreamedIncrementally",
           "packages/typespec-go/test/go/streaming/streaming_test.go#TestJSONLRequestIsDecodedLazily",
@@ -909,7 +909,7 @@
       "feature": "Authentication hooks (@useAuth schemes as OperationInfo.Security)",
       "go": {
         "status": "supported",
-        "notes": "Credential verification is application code (Authenticate hook); operations fail closed without one.",
+        "notes": "Credential verification is application code (Authenticate hook); without one, secured operations answer 401.",
         "tests": [
           "packages/typespec-go/test/go/server/server_test.go#TestAuthMiddlewareAndLimits",
           "packages/typespec-go/test/go/server/server_test.go#TestAuthenticationProblemStatus",
@@ -977,7 +977,7 @@
       "feature": "Descriptions imported from OpenAPI (Petstore, PokéAPI, GitHub REST, OpenAI)",
       "go": {
         "status": "restricted",
-        "notes": "Petstore (19 operations, implemented and tested) and PokéAPI (102) generate unchanged; GitHub REST (1,281 operations) and OpenAI generate except for constructs rejected by design, each listed in test/real-world/expected.json: a vendor media type without +json, text/event-stream bodies that are models instead of SSEStream, and lookaround patterns. Supported for them: @oneOf, void bodies, integer Unix timestamps, JSON-valued form fields, nullable and union-typed parameters, overlapping routes (dispatched literal segment first), nested collections.",
+        "notes": "Petstore (19 operations, implemented and tested) and PokéAPI (102) generate unchanged; GitHub REST (1,281 operations) and OpenAI generate except for known limitations, each listed in test/real-world/expected.json: a vendor media type without +json, text/event-stream bodies that are models instead of SSEStream, and lookaround patterns. Supported for them: @oneOf, void bodies, integer Unix timestamps, JSON-valued form fields, nullable and union-typed parameters, overlapping routes (dispatched literal segment first), nested collections.",
         "tests": [
           "packages/typespec-go/test/examples.test.ts#petstore",
           "examples/petstore/main_test.go#TestAuthorizationBeforeBodyDecoding",
@@ -1381,7 +1381,7 @@
       "feature": "JSON text policies matching pydantic-core or Python's json.dumps (float format, string escaping)",
       "go": {
         "status": "supported",
-        "notes": "Options float-format: pydantic or python-repr and string-escaping: minimal, verified byte for byte against the pinned Pydantic and against CPython's json.dumps (3,000 values: negative zero, both exponent thresholds, subnormals, extremes, rounding, random bit patterns, float32, control characters, U+2028, keys).",
+        "notes": "Options float-format: pydantic or python-repr and string-escaping: minimal, tested against the pinned Pydantic and CPython's json.dumps (3,000 values: negative zero, both exponent thresholds, subnormals, extremes, rounding, random bit patterns, float32, control characters, U+2028, keys).",
         "tests": [
           "packages/typespec-go/test/go/pydantic-json/pydantic_json_test.go#TestFloatsAsPydantic",
           "packages/typespec-go/test/go/pydantic-json/pydantic_json_test.go#TestStringsAsPydantic",
@@ -1503,7 +1503,7 @@
       "feature": "Validation of the decoded parts of an invalid input; application checks on complete values only",
       "go": {
         "status": "supported",
-        "notes": "Decoders keep what decoded and record exactly the positions that did not (tsgo.Partial, FailedPaths, ValidateDecoded); with ServerOptions.CollectErrors siblings of failures are validated, zero values of failed parts never are; validation hooks run on values that decoded completely and never during union variant selection; custom errors with values (AddErrorValue, AddLimit).",
+        "notes": "Decoders keep what decoded and record exactly the positions that did not (tsgo.Partial, FailedPaths, ValidateDecoded); with ServerOptions.CollectErrors siblings of failures are validated, zero values of failed parts are not; validation hooks run on values that decoded completely and not during union variant selection; custom errors with values (AddErrorValue, AddLimit).",
         "tests": [
           "packages/typespec-go/test/go/collect/collect_test.go#TestSiblingsOfFailuresAreValidated",
           "packages/typespec-go/test/go/collect/collect_test.go#TestNoErrorsFromValuesThatDidNotDecode",
@@ -1553,7 +1553,7 @@
       "feature": "Original offending values, source positions and source order; custom diagnostic sources for normalized requests",
       "go": {
         "status": "restricted",
-        "notes": "JSON request bodies: exact source text (present, null, missing, unavailable, redacted, truncated), byte offsets of values and keys, source order with missing properties at the end of their object. WithDiagnosticSource/JSONSource for applications that normalize bodies, never falling back to the decoder's bytes. Values are withheld unless exposed. Parameters carry raw text without positions; other input formats have unavailable values.",
+        "notes": "JSON request bodies: exact source text (present, null, missing, unavailable, redacted, truncated), byte offsets of values and keys, source order with missing properties at the end of their object. WithDiagnosticSource/JSONSource for applications that normalize bodies, without falling back to the decoder's bytes. Values are withheld unless exposed. Parameters carry raw text without positions; other input formats have unavailable values.",
         "tests": [
           "packages/typespec-go/runtime/report_test.go#TestJSONSourceValuesAndPositions",
           "packages/typespec-go/runtime/report_test.go#TestSourceOrdering",

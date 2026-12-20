@@ -310,12 +310,13 @@ func Maximum[T cmp.Ordered](v *Validator, x, bound T, exclusive bool) {
 }
 
 // Unsatisfiable records a constraint that no value of the Go type can satisfy (for example
-// @minValue(300) on an int8 property), so that such values are never accepted silently.
+// @minValue(300) on an int8 property). Generated code does not call it: it checks such bounds
+// with MinimumRat and MaximumRat.
 func Unsatisfiable(v *Validator, constraint, bound string) {
 	v.Add(constraint, "no value satisfies %s %s", constraint, bound)
 }
 
-// RatBound is an exact decimal bound for Integer/Decimal checks.
+// RatBound parses the decimal text of a bound for MinimumRat and MaximumRat.
 func RatBound(s string) *big.Rat {
 	r, ok := new(big.Rat).SetString(s)
 	if !ok {
@@ -324,7 +325,8 @@ func RatBound(s string) *big.Rat {
 	return r
 }
 
-// MinimumRat checks an exact bound for Integer and Decimal values.
+// MinimumRat checks x >= bound (exclusive: x > bound) exactly. Generated code uses it for Integer
+// and Decimal values, and for bounds that a fixed-size number type cannot represent.
 func MinimumRat(v *Validator, x *big.Rat, bound *big.Rat, exclusive bool) {
 	if x == nil {
 		v.Add("number", "expected a finite number")
@@ -338,7 +340,8 @@ func MinimumRat(v *Validator, x *big.Rat, bound *big.Rat, exclusive bool) {
 	}
 }
 
-// MaximumRat checks an exact bound for Integer and Decimal values.
+// MaximumRat checks x <= bound (exclusive: x < bound) exactly. Generated code uses it for Integer
+// and Decimal values, and for bounds that a fixed-size number type cannot represent.
 func MaximumRat(v *Validator, x *big.Rat, bound *big.Rat, exclusive bool) {
 	if x == nil {
 		v.Add("number", "expected a finite number")

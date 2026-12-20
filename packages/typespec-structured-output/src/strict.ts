@@ -4,9 +4,9 @@
  * Source: https://github.com/openai/openai-python/blob/v3.59.0/src/openai/lib/_pydantic.py
  * Copyright 2024 OpenAI, licensed under the Apache License 2.0 (see THIRD_PARTY_NOTICES.md).
  *
- * The port intentionally preserves the reference behaviour, including dict key ordering,
- * in-place mutation and aliasing of resolved `$ref` targets, because the emitted schema must be
- * structurally identical to what the SDK sends to the API.
+ * The port keeps the reference behaviour, including dict key ordering, in-place mutation and
+ * aliasing of resolved `$ref` targets, so that the emitted schema is the one the SDK sends to the
+ * API.
  */
 import { orderedObject, isObject, type Json, type JsonObject } from "./json.js";
 

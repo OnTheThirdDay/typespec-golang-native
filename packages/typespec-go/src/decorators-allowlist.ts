@@ -3,7 +3,7 @@ import type { DecoratorApplication, Type } from "@typespec/compiler";
 /**
  * Decorators on data types and properties that the Go emitter maps (directly or through the
  * official @typespec/http APIs) or that do not affect the wire representation. Anything else on
- * a reachable type is reported. Notably *not* listed, and therefore rejected:
+ * a reachable type is an error. Not listed, and so rejected:
  *  - TypeSpec.Versioning.* (versioned projections are not generated)
  *  - TypeSpec.Events/SSE/Streams.* (streaming payloads are not generated)
  *  - TypeSpec.JsonSchema.* (extra constraints without a Go implementation)
