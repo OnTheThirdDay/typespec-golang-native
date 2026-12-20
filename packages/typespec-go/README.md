@@ -635,6 +635,16 @@ The three steps are separate and usable outside HTTP (for example on LLM output)
 
 The strict server runs decode → defaults → validate for every request.
 
+The checks generated for length, item, pattern and value constraints come from a
+[proven-correct lowering](verified/README.md). For every schema, and for every value, decoded
+or built by the application, the checks report exactly the declared constraints that the
+value's JSON violates. Each report carries the constraint's keyword and its declared limit, in
+a fixed order. The translation of patterns to RE2 is outside the proof.
+
+Bounds on `float32` and `float64` properties compare the value as the type holds it: the JSON
+number and the bound are both rounded to the property's type, then compared. So on a `float32`
+property `@maxValue(0.1)` accepts `0.1`. Use `decimal` when a bound must be compared exactly.
+
 **Union decoding policy** (undiscriminated unions): variants are tried in declaration order; the
 selected variant is the first one that decodes, validates and represents the input exactly (its
 re-encoding is JSON-equivalent to the input, nested properties and exact number values included);

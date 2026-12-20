@@ -8,6 +8,34 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
+## [Unreleased]
+
+### Changed
+
+- The checks generated for length, item, pattern and value constraints come from a lowering
+  proven correct with Dafny ([verified/README.md](verified/README.md)), and so is merging the
+  constraints of a scalar chain. For every schema and every value, the checks report exactly the
+  declared constraints the value's JSON violates, with the constraint's keyword and declared
+  limit, in a fixed order. The vendored `tsgo/THIRD_PARTY_NOTICES.md` now also lists the Dafny
+  runtime, which the emitter includes. The emitter depends on `bignumber.js` (used by the
+  compiled proofs).
+- Bounds on `float32` and `float64` properties are specified: the JSON number and the bound are
+  both rounded to the property's type, then compared. Use `decimal` for exact comparison.
+- Generated code no longer calls `tsgo.Unsatisfiable`, which stays in the runtime. TypeSpec
+  rejects integer bounds that are no value of the property's type; should one reach the emitter,
+  it is checked exactly with `tsgo.MinimumRat`/`MaximumRat`.
+
+### Fixed
+
+- Exclusive bounds on integer properties are reported as `exclusiveMinimum`/`exclusiveMaximum`
+  with the declared bound. `@minValueExclusive(5)` on an `int32` used to be reported as
+  `minimum` with limit `6`.
+- A bound on a `float32` property accepts the number it names. `@maxValue(0.1)` used to reject
+  JSON `0.1`, because the value was widened to `float64` (`0.10000000149011612`) and compared with
+  the `float64` bound.
+- A `@minLength`, `@maxLength`, `@minItems` or `@maxItems` limit above 2147483647 is reported
+  as `unsupported-type`. It used to generate Go code that does not compile on 32-bit platforms.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
