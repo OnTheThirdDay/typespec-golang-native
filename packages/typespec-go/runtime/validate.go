@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/big"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -73,7 +74,11 @@ func (es ValidationErrors) Error() string {
 // did not decode, and application checks (ValidationExtension) run only on values that decoded
 // completely (RunExtensions).
 type Validator struct {
+	// prefix is the JSON Pointer of the position, built from parent and raw by path() when it is
+	// first needed (built): checks that pass never build it.
 	prefix string
+	built  bool
+	raw    any
 	errs   *ValidationErrors
 	state  *decodedState
 	// parent and seg give the typed segments of prefix (computed only when a violation is
@@ -97,7 +102,27 @@ func NewConstraintValidator() *Validator {
 // At returns a validator for a child path segment (property name or array index).
 func (v *Validator) At(segment any) *Validator {
 	s, typed := typedSegment(segment)
-	return &Validator{prefix: v.prefix + "/" + escapePointer(fmt.Sprint(segment)), errs: v.errs, state: v.state, parent: v, seg: s, typed: typed}
+	return &Validator{raw: segment, errs: v.errs, state: v.state, parent: v, seg: s, typed: typed}
+}
+
+// path returns the JSON Pointer of v's position, building it on first use.
+func (v *Validator) path() string {
+	if v.parent != nil && !v.built {
+		v.prefix = v.parent.path() + "/" + escapePointer(segmentText(v.raw))
+		v.built = true
+	}
+	return v.prefix
+}
+
+// segmentText is fmt.Sprint(s), without fmt for the usual names and indices.
+func segmentText(s any) string {
+	switch x := s.(type) {
+	case string:
+		return x
+	case int:
+		return strconv.Itoa(x)
+	}
+	return fmt.Sprint(s)
 }
 
 // Segments returns the typed segments of the validator's position (see Path), and whether
@@ -110,7 +135,7 @@ func (v *Validator) Segments() (Path, bool) {
 		}
 		n++
 	}
-	if strings.Count(v.prefix, "/") != n {
+	if strings.Count(v.path(), "/") != n {
 		return nil, false
 	}
 	out := make(Path, n)
@@ -140,19 +165,19 @@ func (v *Validator) InVariant(mark int, variant, label string) {
 }
 
 // Path returns the JSON Pointer of the validator's position.
-func (v *Validator) Path() string { return v.prefix }
+func (v *Validator) Path() string { return v.path() }
 
 // RunExtensions reports whether application checks (ValidationExtension) run for the value at
 // v's position: the value decoded completely and no union variant is being selected.
 func (v *Validator) RunExtensions() bool {
-	return v.state == nil || !v.state.noHooks && !v.state.incomplete[v.prefix] && !v.state.skips(v.prefix)
+	return v.state == nil || !v.state.noHooks && !v.state.incomplete[v.path()] && !v.state.skips(v.path())
 }
 
 func (v *Validator) record(e ValidationError) {
 	if v.state.skips(e.Path) {
 		return // the value did not decode: its zero value is not checked
 	}
-	if e.Segments == nil && e.Path == v.prefix {
+	if e.Segments == nil && e.Path == v.path() {
 		e.Segments, _ = v.Segments()
 	}
 	*v.errs = append(*v.errs, e)
@@ -160,7 +185,7 @@ func (v *Validator) record(e ValidationError) {
 
 // Add records a violated constraint at the current path.
 func (v *Validator) Add(constraint, format string, args ...any) {
-	v.record(ValidationError{Path: v.prefix, Constraint: constraint, Message: fmt.Sprintf(format, args...)})
+	v.record(ValidationError{Path: v.path(), Constraint: constraint, Message: fmt.Sprintf(format, args...)})
 }
 
 // AddLimit records a violated constraint with its parameter (the bound, the pattern, the allowed
@@ -171,7 +196,7 @@ func (v *Validator) AddLimit(constraint string, limit, value any, format string,
 
 // addValue records a violated constraint with its parameter and the offending value.
 func (v *Validator) addValue(constraint string, limit, value any, format string, args ...any) {
-	v.record(ValidationError{Path: v.prefix, Constraint: constraint, Message: fmt.Sprintf(format, args...), Limit: limit, Value: boundedValue(value)})
+	v.record(ValidationError{Path: v.path(), Constraint: constraint, Message: fmt.Sprintf(format, args...), Limit: limit, Value: boundedValue(value)})
 }
 
 // AddError records the failure of an application-defined check at the current path. It joins
@@ -180,7 +205,7 @@ func (v *Validator) AddError(constraint string, err error) {
 	if err == nil {
 		return
 	}
-	v.record(ValidationError{Path: v.prefix, Constraint: constraint, Message: err.Error(), Err: err})
+	v.record(ValidationError{Path: v.path(), Constraint: constraint, Message: err.Error(), Err: err})
 }
 
 // AddErrorValue is AddError with the offending value (bounded), which Details report.
@@ -188,7 +213,7 @@ func (v *Validator) AddErrorValue(constraint string, value any, err error) {
 	if err == nil {
 		return
 	}
-	v.record(ValidationError{Path: v.prefix, Constraint: constraint, Message: err.Error(), Err: err, Value: boundedValue(value)})
+	v.record(ValidationError{Path: v.path(), Constraint: constraint, Message: err.Error(), Err: err, Value: boundedValue(value)})
 }
 
 // Merge records the errors of a nested Validate call below the current path: every validation
@@ -200,15 +225,15 @@ func (v *Validator) Merge(err error) {
 		segs, _ := p.segments()
 		if e := p.validation; e != nil {
 			c := *e
-			c.Path = v.prefix + p.position()
-			c.Segments = joinSegments(v.prefix, base, p.position(), segs)
+			c.Path = v.path() + p.position()
+			c.Segments = joinSegments(v.path(), base, p.position(), segs)
 			if c.Err == nil {
 				c.Err = p.cause()
 			}
 			v.record(c)
 		} else {
 			d := problemDetail(p)
-			v.record(ValidationError{Path: v.prefix + d.Path, Constraint: "invalid", Message: d.Message, Value: d.Value, Err: p.cause(), Segments: joinSegments(v.prefix, base, d.Path, segs)})
+			v.record(ValidationError{Path: v.path() + d.Path, Constraint: "invalid", Message: d.Message, Value: d.Value, Err: p.cause(), Segments: joinSegments(v.path(), base, d.Path, segs)})
 		}
 		return true
 	}})
