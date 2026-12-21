@@ -548,7 +548,9 @@ Each piece is small and mirrors the code it describes, so it can be checked by r
 The theorems are joined where one proves what another assumes (`Server.ServerRoutes`,
 `Checks.ValidationFromText`, `Unions.UnionChoice`, `Operation.OperationCorrect`). These
 assumptions remain. Each one is about code outside the proven generators or about the
-application's values, and each one is tested or bounded:
+application's values, and each one is tested or bounded. The axioms among them are checked
+against `tools/dafny/trusted.json` by `dafny audit` in CI; the others are premises of the
+theorems, visible in their `requires`:
 
 | Assumption | Where | What it says | Tested by |
 |---|---|---|---|
@@ -702,8 +704,14 @@ node tools/dafny/dafny.mjs verify   # check the proofs
 node tools/dafny/dafny.mjs build    # check, then regenerate src/verified/dafny.generated.ts
 node tools/dafny/dafny.mjs check    # check, and fail if the generated file is stale (CI)
 node tools/dafny/dafny.mjs mutants  # plant the bugs of mutants.json; each must fail a proof (CI)
-node tools/printer-mutants.mjs      # plant bugs in the Go printer; each must fail a test
+node tools/dafny/dafny.mjs audit    # what the proofs trust must be the list in trusted.json
+node tools/printer-mutants.mjs      # plant bugs in the Go printer; each must fail a test (nightly)
 ```
+
+`verify`, `build` and `check` run the audit first. `dafny audit` finds every axiom, declaration
+without a body, `assume`, `{:extern}` and `{:verify false}`; the check fails unless these are
+exactly the entries of `tools/dafny/trusted.json`, each with what it states and what tests it.
+Today they are the four IEEE rounding facts with the abstract rounding function, and `ExactText`.
 
 Building and testing the emitter needs neither .NET nor Dafny, because the compiled core is
 committed. After changing a `.dfy` file, run `build` and commit the regenerated file with it.

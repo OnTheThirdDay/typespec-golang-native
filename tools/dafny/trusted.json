@@ -1,0 +1,8 @@
+[
+  { "file": "Spec.dfy", "name": "RoundBinary", "what": "IEEE 754 rounding to float32 or float64, left abstract: only the four facts below are used.", "tested": "runtime/gomodel_test.go; Consistency.dfy shows the facts cannot contradict each other" },
+  { "file": "Spec.dfy", "name": "RoundMonotone", "what": "Rounding preserves order.", "tested": "runtime/gomodel_test.go" },
+  { "file": "Spec.dfy", "name": "RoundOverflow", "what": "A number rounds to an infinity exactly when its magnitude reaches the overflow threshold.", "tested": "runtime/gomodel_test.go (at the thresholds)" },
+  { "file": "Spec.dfy", "name": "RoundInteger", "what": "An integer up to 2^24 (float32) or 2^53 (float64) is a number of the format.", "tested": "runtime/gomodel_test.go" },
+  { "file": "Spec.dfy", "name": "RoundIdempotent", "what": "A finite rounding rounds to itself.", "tested": "runtime/gomodel_test.go" },
+  { "file": "ScalarSpec.dfy", "name": "ExactText", "what": "The texts of numbers the runtime reads exactly (limits of digits and exponent); it refuses the others.", "tested": "test/scalars.test.ts" }
+]

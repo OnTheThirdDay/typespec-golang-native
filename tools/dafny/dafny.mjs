@@ -6,6 +6,8 @@
 //   node tools/dafny/dafny.mjs mutants  plant each bug of mutants.json, and fail if a proof still
 //                                       passes (the proofs then say less than they should);
 //                                       mutants <text> plants only those whose name has the text
+//   node tools/dafny/dafny.mjs audit    fail unless what the proofs trust (dafny audit) is exactly
+//                                       the list in trusted.json (verify, build and check run it)
 //
 // Dafny is a repo-local .NET tool (dotnet-tools.json, restored here). The Z3 solver it needs is
 // downloaded once into .tools/ (checksum-pinned). The compiled core is committed, so building
@@ -85,8 +87,30 @@ function noInduction() {
   }
 }
 
+// What the proofs take on trust, as `dafny audit` finds it (axioms, bodiless declarations,
+// assume statements, {:extern}, {:verify false}), must be exactly the list in trusted.json, which
+// says what each one states and what tests it. A new assumption fails the check until it is
+// listed there (and in the table of assumptions in verified/README.md).
+function audit() {
+  run("dotnet", ["tool", "restore"], { capture: true });
+  const out = run("dotnet", ["dafny", "audit", project], { capture: true });
+  const found = [...out.matchAll(/([^\\/\s(]+\.dfy)\(\d+,\d+\): Warning: ([^:]+): (.*)/g)].map((m) => ({ key: `${m[1]}: ${m[2]}`, why: m[3] }));
+  const listed = JSON.parse(readFileSync(join(root, "tools/dafny/trusted.json"), "utf8")).map((e) => `${e.file}: ${e.name}`);
+  const extra = found.filter((f) => !listed.includes(f.key));
+  const gone = listed.filter((k) => !found.some((f) => f.key === k));
+  if (extra.length || gone.length) {
+    throw new Error([
+      ...extra.map((f) => `trusted but not listed in tools/dafny/trusted.json: ${f.key} (${f.why})`),
+      ...gone.map((k) => `listed in tools/dafny/trusted.json but no longer trusted: ${k}`),
+    ].join("\n"));
+  }
+  if (!/Dafny auditor completed/.test(out)) throw new Error(`dafny audit gave no summary:\n${out}`);
+  console.log(`trusted: ${found.length} declarations, as listed in tools/dafny/trusted.json`);
+}
+
 function verify() {
   noInduction();
+  audit();
   dafny(["verify", project]);
 }
 
@@ -181,8 +205,10 @@ try {
     console.log("compiled core is up to date");
   } else if (cmd === "mutants") {
     await mutants(process.argv[3]);
+  } else if (cmd === "audit") {
+    audit();
   } else {
-    console.error("usage: node tools/dafny/dafny.mjs verify|build|check|mutants");
+    console.error("usage: node tools/dafny/dafny.mjs verify|build|check|mutants|audit");
     process.exit(2);
   }
 } catch (e) {
