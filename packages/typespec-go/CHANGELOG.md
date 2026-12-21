@@ -10,6 +10,8 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
 ### Changed
 
 - Validation is up to six times faster and allocates far less: the runtime builds the JSON
@@ -19,6 +21,14 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
   without copies, and plain integers and strings skip `math/big` and `encoding/json`. What is
   accepted and every error are unchanged: anything else goes to the previous code, and tests
   compare the two on random and fuzzed input. Regenerate to get the new runtime.
+- Writing JSON is faster: strings and property names that need no escaping are written as they
+  are, without `encoding/json`, and reading an object of up to four properties needs less memory.
+  A request with a JSON body and its response now take about half the allocations and 13 to 35%
+  less time. The bytes written are unchanged: anything that needs escaping goes to the previous
+  code, and tests compare the two on random and fuzzed strings. Regenerate to get the new runtime.
+- Custom codecs: the `data` given to `Decode` is now part of the request body, not a copy. Copy
+  what the decoded value keeps, as `json.Unmarshaler` requires, and do not modify `data`.
+  `ObjectReader.Raw`, `ReadRawRequired` and `DecodeTuple` return copies.
 - `tools/bench` compares generated handlers with handwritten `net/http` handlers that do the same
   work. Decoding JSON bodies is now most of the remaining cost ([tools/bench/README.md](../../tools/bench/README.md)).
 - The routing of a whole server is proven from the URI templates of its operations to the
