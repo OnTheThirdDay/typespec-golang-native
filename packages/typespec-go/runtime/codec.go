@@ -264,18 +264,40 @@ var StringCodec = Codec[string]{
 		return marshalNoEscape(v)
 	},
 	Decode: func(data []byte) (string, error) {
-		if err := expectKind(data, KindString, "string"); err != nil {
-			return "", err
+		if s, ok := plainJSONString(data); ok {
+			return s, nil
 		}
-		if !validJSONUnicode(data) {
-			return "", problemf(ProblemUnicode, "invalid Unicode in JSON string")
-		}
-		var s string
-		if err := json.Unmarshal(data, &s); err != nil {
-			return "", problemf(ProblemSyntax, "invalid string: %v", err)
-		}
-		return s, nil
+		return decodeStringJSON(data)
 	},
+}
+
+// plainJSONString reads a JSON string without escapes whose bytes are UTF-8: the fast path of
+// StringCodec, which gives what decodeStringJSON gives for it.
+func plainJSONString(data []byte) (string, bool) {
+	i := skipJSONSpace(data, 0)
+	if i >= len(data) || data[i] != '"' {
+		return "", false
+	}
+	end, escaped, ok := scanJSONString(data, i)
+	if !ok || escaped || skipJSONSpace(data, end) != len(data) || !utf8.Valid(data[i+1:end-1]) {
+		return "", false
+	}
+	return string(data[i+1 : end-1]), true
+}
+
+// decodeStringJSON is StringCodec.Decode with encoding/json: the reference.
+func decodeStringJSON(data []byte) (string, error) {
+	if err := expectKind(data, KindString, "string"); err != nil {
+		return "", err
+	}
+	if !validJSONUnicode(data) {
+		return "", problemf(ProblemUnicode, "invalid Unicode in JSON string")
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return "", problemf(ProblemSyntax, "invalid string: %v", err)
+	}
+	return s, nil
 }
 
 // BoolCodec encodes Go booleans as JSON booleans.
@@ -308,17 +330,59 @@ func IntCodec[T intType]() Codec[T] {
 			return strconv.AppendUint(nil, uint64(v), 10), nil
 		},
 		Decode: func(data []byte) (T, error) {
-			n, err := parseJSONInteger(data)
-			if err != nil {
-				return 0, declaredTypes(err, "integer")
+			if v, ok := plainInteger[T](data); ok {
+				return v, nil
 			}
-			v, err := intFromBig[T](n)
-			if err != nil {
-				return v, declaredTypes(err, "integer")
-			}
-			return v, nil
+			return decodeIntJSON[T](data)
 		},
 	}
+}
+
+// plainInteger reads a JSON integer written as plain digits (at most 18, so that it fits an
+// int64) that is in the range of T: the fast path of IntCodec, which gives what decodeIntJSON
+// gives for it. Other spellings (1.0, 1e2), larger numbers and errors take the exact path.
+func plainInteger[T intType](data []byte) (T, bool) {
+	i := skipJSONSpace(data, 0)
+	end, ok := scanJSONNumber(data, i)
+	if !ok || skipJSONSpace(data, end) != len(data) {
+		return 0, false
+	}
+	n := data[i:end]
+	neg := n[0] == '-'
+	if neg {
+		n = n[1:]
+	}
+	if len(n) == 0 || len(n) > 18 {
+		return 0, false
+	}
+	var x int64
+	for _, c := range n {
+		if !isDigit(c) {
+			return 0, false
+		}
+		x = x*10 + int64(c-'0')
+	}
+	if neg {
+		x = -x
+	}
+	v := T(x)
+	if int64(v) != x || (v < 0) != (x < 0) {
+		return 0, false
+	}
+	return v, true
+}
+
+// decodeIntJSON is IntCodec.Decode with exact (math/big) arithmetic: the reference.
+func decodeIntJSON[T intType](data []byte) (T, error) {
+	n, err := parseJSONInteger(data)
+	if err != nil {
+		return 0, declaredTypes(err, "integer")
+	}
+	v, err := intFromBig[T](n)
+	if err != nil {
+		return v, declaredTypes(err, "integer")
+	}
+	return v, nil
 }
 
 func isSigned[T intType]() bool {
@@ -368,7 +432,8 @@ func jsonNumberText(data []byte) (string, error) {
 		return "", err
 	}
 	s := string(bytes.TrimSpace(data))
-	if !json.Valid(data) {
+	// As json.Valid(data), for data that starts like a number.
+	if end, ok := scanJSONNumber(data, skipJSONSpace(data, 0)); !ok || skipJSONSpace(data, end) != len(data) {
 		return "", problemf(ProblemSyntax, "invalid number %q", s)
 	}
 	return s, nil
@@ -497,9 +562,9 @@ func ArrayCodec[T any](elem Codec[T]) Codec[[]T] {
 			if err := expectKind(data, KindArray, "array"); err != nil {
 				return nil, err
 			}
-			var raw []json.RawMessage
-			if err := json.Unmarshal(data, &raw); err != nil {
-				return nil, problemf(ProblemSyntax, "invalid array: %v", err)
+			raw, err := arrayItems(data)
+			if err != nil {
+				return nil, err
 			}
 			out := make([]T, len(raw))
 			var errs []error
@@ -521,6 +586,24 @@ func ArrayCodec[T any](elem Codec[T]) Codec[[]T] {
 	}
 }
 
+// arrayItems splits a JSON array (already known to start like one) into its items.
+func arrayItems(data []byte) ([]json.RawMessage, error) {
+	if items, ok := fastArrayItems(data); ok {
+		return items, nil
+	}
+	return arrayItemsJSON(data)
+}
+
+// arrayItemsJSON is arrayItems with encoding/json: the reference, and the reader of what
+// fastArrayItems leaves to it.
+func arrayItemsJSON(data []byte) ([]json.RawMessage, error) {
+	var raw []json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, problemf(ProblemSyntax, "invalid array: %v", err)
+	}
+	return raw, nil
+}
+
 // MapCodec encodes TypeSpec records; a nil map encodes as {}. Keys are written in sorted order.
 func MapCodec[T any](elem Codec[T]) Codec[map[string]T] {
 	return Codec[map[string]T]{
@@ -539,14 +622,15 @@ func MapCodec[T any](elem Codec[T]) Codec[map[string]T] {
 			if err != nil {
 				return nil, wholeFailure(err)
 			}
-			out := make(map[string]T, len(r.fields))
+			out := make(map[string]T, len(r.members))
 			var errs []error
-			for i, k := range r.order {
-				v, err := elem.Decode(r.fields[k])
+			for i, m := range r.members {
+				k := string(m.key)
+				v, err := elem.Decode(m.raw)
 				out[k] = v
 				if err != nil {
-					if errs = append(errs, WithPath(k, withValue(err, r.fields[k]))); len(errs) >= MaxCollectedErrors {
-						return out, collectionFailure(errs, i < len(r.order)-1)
+					if errs = append(errs, WithPath(k, withValue(err, m.raw))); len(errs) >= MaxCollectedErrors {
+						return out, collectionFailure(errs, i < len(r.members)-1)
 					}
 				}
 			}

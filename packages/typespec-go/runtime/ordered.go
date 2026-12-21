@@ -216,12 +216,13 @@ func OrderedMapCodec[T any](elem Codec[T], e Escaping) Codec[OrderedMap[T]] {
 			}
 			var out OrderedMap[T]
 			var errs []error
-			for i, k := range r.order {
-				v, err := elem.Decode(r.fields[k])
+			for i, m := range r.members {
+				k := string(m.key)
+				v, err := elem.Decode(m.raw)
 				out.Set(k, v)
 				if err != nil {
-					if errs = append(errs, WithPath(k, withValue(err, r.fields[k]))); len(errs) >= MaxCollectedErrors {
-						return out, collectionFailure(errs, i < len(r.order)-1)
+					if errs = append(errs, WithPath(k, withValue(err, m.raw))); len(errs) >= MaxCollectedErrors {
+						return out, collectionFailure(errs, i < len(r.members)-1)
 					}
 				}
 			}
@@ -236,15 +237,17 @@ func OrderedMapCodec[T any](elem Codec[T], e Escaping) Codec[OrderedMap[T]] {
 // ReadAdditionalOrdered decodes the properties not consumed so far, in document order.
 func ReadAdditionalOrdered[T any](r *ObjectReader, dst *OrderedMap[T], c Codec[T]) {
 	var out OrderedMap[T]
-	for _, k := range r.order {
-		if r.consumed[k] {
+	for i := range r.members {
+		m := &r.members[i]
+		if m.used {
 			continue
 		}
-		r.consumed[k] = true
-		v, err := c.Decode(r.fields[k])
+		m.used = true
+		k := string(m.key)
+		v, err := c.Decode(m.raw)
 		out.Set(k, v)
 		if err != nil {
-			r.fail(WithPath(k, withValue(err, r.fields[k])))
+			r.fail(WithPath(k, withValue(err, m.raw)))
 		}
 	}
 	*dst = out

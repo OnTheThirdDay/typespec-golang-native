@@ -15,6 +15,10 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
 - Validation is up to six times faster and allocates far less: the runtime builds the JSON
   Pointer of a position only when a violation or a hook needs it, not for every check. The
   violations reported are unchanged. Regenerate to get the new runtime.
+- Decoding JSON bodies is up to six times faster: objects and arrays are split in one pass
+  without copies, and plain integers and strings skip `math/big` and `encoding/json`. What is
+  accepted and every error are unchanged: anything else goes to the previous code, and tests
+  compare the two on random and fuzzed input. Regenerate to get the new runtime.
 - `tools/bench` compares generated handlers with handwritten `net/http` handlers that do the same
   work. Decoding JSON bodies is now most of the remaining cost ([tools/bench/README.md](../../tools/bench/README.md)).
 - The routing of a whole server is proven from the URI templates of its operations to the

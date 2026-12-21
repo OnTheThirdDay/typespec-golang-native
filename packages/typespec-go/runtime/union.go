@@ -236,7 +236,7 @@ func unionFailure(data []byte, kind JSONKind, failed []VariantError, consts [][]
 		if r, err := NewObjectReader(data); err == nil {
 			var matching []int
 			for i := range failed {
-				if constsMatch(r.fields, consts[i]) {
+				if constsMatch(r, consts[i]) {
 					matching = append(matching, i)
 				}
 			}
@@ -247,11 +247,11 @@ func unionFailure(data []byte, kind JSONKind, failed []VariantError, consts [][]
 					return attribute(failed[i].Variant, failed[i].Label, failed[i].Err, false)
 				}
 				candidates = pick(failed, matching)
-			} else if p, values, closest, ok := mismatchedConst(r.fields, consts); ok {
+			} else if p, values, closest, ok := mismatchedConst(r, consts); ok {
 				// The variants matching the most constants all declare p, and the value matches
 				// none of them: p is what fails (`version: 3` among `type: "item"` variants).
 				got := "missing"
-				raw, found := r.fields[p]
+				raw, found := r.value(p)
 				if found {
 					got = truncate(string(bytes.TrimSpace(raw)))
 				}
@@ -315,7 +315,7 @@ func mostSpecific(matching []int, consts [][]UnionConst) (int, bool) {
 // every variant declares and whose value matches none of them; otherwise one that all the
 // variants matching the most constants declare, matching none of those. It returns the property,
 // the distinct values the group declares for it and the group.
-func mismatchedConst(fields map[string]json.RawMessage, consts [][]UnionConst) (string, []string, []int, bool) {
+func mismatchedConst(fields *ObjectReader, consts [][]UnionConst) (string, []string, []int, bool) {
 	all := make([]int, len(consts))
 	best := -1
 	var closest []int
@@ -323,7 +323,7 @@ func mismatchedConst(fields map[string]json.RawMessage, consts [][]UnionConst) (
 		all[i] = i
 		n := 0
 		for _, c := range cs {
-			if raw, ok := fields[c.Property]; ok && EquivalentJSON(raw, []byte(c.Value)) {
+			if raw, ok := fields.value(c.Property); ok && EquivalentJSON(raw, []byte(c.Value)) {
 				n++
 			}
 		}
@@ -344,7 +344,7 @@ func mismatchedConst(fields map[string]json.RawMessage, consts [][]UnionConst) (
 
 // mismatchIn returns a constant property every variant of group declares whose value matches
 // none of them, with their distinct values for it.
-func mismatchIn(fields map[string]json.RawMessage, consts [][]UnionConst, group []int) (string, []string, bool) {
+func mismatchIn(fields *ObjectReader, consts [][]UnionConst, group []int) (string, []string, bool) {
 	if len(group) == 0 {
 		return "", nil, false
 	}
@@ -361,7 +361,7 @@ func mismatchIn(fields map[string]json.RawMessage, consts [][]UnionConst, group 
 				if !slices.Contains(values, x.Value) {
 					values = append(values, x.Value)
 				}
-				if raw, ok := fields[x.Property]; ok && EquivalentJSON(raw, []byte(x.Value)) {
+				if raw, ok := fields.value(x.Property); ok && EquivalentJSON(raw, []byte(x.Value)) {
 					matched = true
 				}
 			}
@@ -414,9 +414,9 @@ func attribute(variant, label string, err error, quiet bool) error {
 	return &DecodeError{Err: &VariantError{Variant: variant, Label: label, Err: err, quiet: quiet}}
 }
 
-func constsMatch(fields map[string]json.RawMessage, cs []UnionConst) bool {
+func constsMatch(fields *ObjectReader, cs []UnionConst) bool {
 	for _, c := range cs {
-		raw, ok := fields[c.Property]
+		raw, ok := fields.value(c.Property)
 		if !ok || !EquivalentJSON(raw, []byte(c.Value)) {
 			return false
 		}
@@ -604,7 +604,7 @@ func readDiscriminator(data []byte, property string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	raw, ok := r.fields[property]
+	raw, ok := r.value(property)
 	if !ok {
 		return "", WithPath(property, problemf(ProblemRequired, "discriminator property is missing"))
 	}

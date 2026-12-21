@@ -103,17 +103,97 @@ const (
 // Duplicate property names are rejected: their meaning is ambiguous (RFC 8259 §4) and
 // last-one-wins decoding could make validation and business logic observe different values.
 type ObjectReader struct {
-	fields   map[string]json.RawMessage
-	order    []string
-	consumed map[string]bool
-	err      error   // first failure
-	errs     []error // every failure (bounded), err first
+	// members in document order; small holds them for objects of up to len(small) members, and
+	// index finds them in larger ones.
+	members []member
+	small   [8]member
+	index   map[string]int
+	err     error   // first failure
+	errs    []error // every failure (bounded), err first
 	// truncated: failures beyond MaxCollectedErrors were dropped, so their positions are unknown.
 	truncated bool
 }
 
+// member is one property: its name (as decoded), its raw value, and whether it was consumed.
+type member struct {
+	key  []byte
+	raw  json.RawMessage
+	used bool
+}
+
+func newObjectReader() *ObjectReader {
+	r := &ObjectReader{}
+	r.members = r.small[:0]
+	return r
+}
+
+// add appends a property; false when the name is already there.
+func (r *ObjectReader) add(key []byte, raw json.RawMessage) bool {
+	if r.findBytes(key) >= 0 {
+		return false
+	}
+	r.members = append(r.members, member{key: key, raw: raw})
+	if n := len(r.members); r.index != nil {
+		r.index[string(key)] = n - 1
+	} else if n > len(r.small) {
+		r.index = make(map[string]int, 2*n)
+		for i, m := range r.members {
+			r.index[string(m.key)] = i
+		}
+	}
+	return true
+}
+
+// find returns the position of the property, or -1.
+func (r *ObjectReader) find(name string) int {
+	if r.index != nil {
+		if i, ok := r.index[name]; ok {
+			return i
+		}
+		return -1
+	}
+	for i := range r.members {
+		if string(r.members[i].key) == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func (r *ObjectReader) findBytes(key []byte) int {
+	if r.index != nil {
+		if i, ok := r.index[string(key)]; ok {
+			return i
+		}
+		return -1
+	}
+	for i := range r.members {
+		if string(r.members[i].key) == string(key) {
+			return i
+		}
+	}
+	return -1
+}
+
+// value returns the raw value of a property without consuming it.
+func (r *ObjectReader) value(name string) (json.RawMessage, bool) {
+	if i := r.find(name); i >= 0 {
+		return r.members[i].raw, true
+	}
+	return nil, false
+}
+
 // NewObjectReader parses data, which must be a JSON object.
 func NewObjectReader(data []byte) (*ObjectReader, error) {
+	if r, ok := fastObjectReader(data); ok {
+		return r, nil
+	}
+	return newObjectReaderJSON(data)
+}
+
+// newObjectReaderJSON is NewObjectReader with encoding/json: the reference, and the reader of
+// what fastObjectReader leaves to it (errors, escaped keys).
+func newObjectReaderJSON(data []byte) (*ObjectReader, error) {
 	if err := expectKind(data, KindObject, "object"); err != nil {
 		return nil, err
 	}
@@ -122,7 +202,7 @@ func NewObjectReader(data []byte) (*ObjectReader, error) {
 	if _, err := dec.Token(); err != nil { // '{'
 		return nil, problemf(ProblemSyntax, "invalid object: %v", err)
 	}
-	r := &ObjectReader{fields: map[string]json.RawMessage{}, consumed: map[string]bool{}}
+	r := newObjectReader()
 	for dec.More() {
 		start := dec.InputOffset()
 		tok, err := dec.Token()
@@ -140,11 +220,9 @@ func NewObjectReader(data []byte) (*ObjectReader, error) {
 		if err := dec.Decode(&raw); err != nil {
 			return nil, WithPath(key, problemf(ProblemSyntax, "invalid value: %v", err))
 		}
-		if _, dup := r.fields[key]; dup {
+		if !r.add([]byte(key), raw) {
 			return nil, WithPath(key, problemf(ProblemDuplicateProperty, "duplicate property"))
 		}
-		r.fields[key] = raw
-		r.order = append(r.order, key)
 	}
 	if _, err := dec.Token(); err != nil { // '}'
 		return nil, problemf(ProblemSyntax, "invalid object: %v", err)
@@ -157,25 +235,25 @@ func NewObjectReader(data []byte) (*ObjectReader, error) {
 
 // Has reports whether the property is present.
 func (r *ObjectReader) Has(name string) bool {
-	_, ok := r.fields[name]
-	return ok
+	return r.find(name) >= 0
 }
 
 // Raw returns the raw property value and marks it consumed.
 func (r *ObjectReader) Raw(name string) (json.RawMessage, bool) {
-	v, ok := r.fields[name]
-	if ok {
-		r.consumed[name] = true
+	i := r.find(name)
+	if i < 0 {
+		return nil, false
 	}
-	return v, ok
+	r.members[i].used = true
+	return r.members[i].raw, true
 }
 
 // Ignore marks properties as consumed without decoding them: known properties that the
 // generated type deliberately does not hold (excluded by visibility).
 func (r *ObjectReader) Ignore(names ...string) {
 	for _, n := range names {
-		if _, ok := r.fields[n]; ok {
-			r.consumed[n] = true
+		if i := r.find(n); i >= 0 {
+			r.members[i].used = true
 		}
 	}
 }
@@ -228,18 +306,20 @@ func ReadOptional[T any](r *ObjectReader, name string, dst **T, c Codec[T]) {
 // ReadAdditional decodes every property not consumed so far into dst using c.
 func ReadAdditional[T any](r *ObjectReader, dst *map[string]T, c Codec[T]) {
 	var out map[string]T
-	for _, k := range r.order {
-		if r.consumed[k] {
+	for i := range r.members {
+		m := &r.members[i]
+		if m.used {
 			continue
 		}
-		r.consumed[k] = true
-		v, err := c.Decode(r.fields[k])
+		m.used = true
+		k := string(m.key)
+		v, err := c.Decode(m.raw)
 		if out == nil {
 			out = map[string]T{}
 		}
 		out[k] = v
 		if err != nil {
-			r.fail(WithPath(k, withValue(err, r.fields[k])))
+			r.fail(WithPath(k, withValue(err, m.raw)))
 		}
 	}
 	*dst = out
@@ -249,9 +329,9 @@ func ReadAdditional[T any](r *ObjectReader, dst *map[string]T, c Codec[T]) {
 // or a MultiError whose first error (message, errors.As) is that same failure.
 func (r *ObjectReader) Finish(policy UnknownPolicy) error {
 	if policy == RejectUnknown {
-		for _, k := range r.order {
-			if !r.consumed[k] {
-				r.fail(WithPath(k, problemf(ProblemUnknownProperty, "unknown property")))
+		for _, m := range r.members {
+			if !m.used {
+				r.fail(WithPath(string(m.key), problemf(ProblemUnknownProperty, "unknown property")))
 			}
 		}
 	}
@@ -359,7 +439,7 @@ func CheckNoProperty(object []byte, name string) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := r.fields[name]; ok {
+	if r.Has(name) {
 		return fmt.Errorf("additional property %q collides with the discriminator", name)
 	}
 	return nil
@@ -372,9 +452,9 @@ func StripProperty(object []byte, name string) ([]byte, error) {
 		return nil, err
 	}
 	w := NewObjectWriter()
-	for _, k := range r.order {
-		if k != name {
-			w.raw(k, r.fields[k])
+	for _, m := range r.members {
+		if string(m.key) != name {
+			w.raw(string(m.key), m.raw)
 		}
 	}
 	return w.Finish()
@@ -385,9 +465,9 @@ func DecodeTuple(data []byte, n int) ([]json.RawMessage, error) {
 	if err := expectKind(data, KindArray, "array"); err != nil {
 		return nil, err
 	}
-	var raw []json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, problemf(ProblemSyntax, "invalid array: %v", err)
+	raw, err := arrayItems(data)
+	if err != nil {
+		return nil, err
 	}
 	if len(raw) != n {
 		return nil, &DecodeError{Err: &DecodeProblem{Kind: ProblemItems, Minimum: n, Maximum: n, Message: fmt.Sprintf("expected %d elements, got %d", n, len(raw))}}
