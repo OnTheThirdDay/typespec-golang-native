@@ -543,6 +543,35 @@ The trusted parts are these:
 
 Each piece is small and mirrors the code it describes, so it can be checked by reading.
 
+### What is trusted, in layers
+
+"Trusted" means more than the six entries of `tools/dafny/trusted.json`. Those are only what
+Dafny itself takes without proof. A reader who wants to know what a bug could hide behind should
+check all of these layers:
+
+1. **Dafny's axioms** (`tools/dafny/trusted.json`, checked by `dafny audit` in CI): the abstract
+   IEEE rounding function with its four facts, and `ExactText`. Nothing else in the proofs is
+   assumed by Dafny.
+2. **The specifications** (the `*Spec.dfy` files marked "specification" in the table above): that
+   they say what TypeSpec, RFC 6570, RFC 9110, RFC 7396 and ECMAScript mean. A wrong
+   specification makes a theorem prove the wrong thing. They are read by people and compared
+   with examples and other engines in tests.
+3. **The models of Go** (the `*Spec.dfy` files marked "model"): that the runtime (`tsgo`),
+   `encoding/json`, `regexp`, `http.ServeMux` and the generated statements do what the model
+   says. Each model is compared with the real Go code by the tests in "How tests fit in".
+4. **The premises of the theorems** (the table below): the `requires` of each theorem that is
+   not proven from another theorem. The emitter checks the ones about its input before it uses a
+   result; the others are about code outside the proofs or about the application's values.
+5. **The adapters** (`src/verified/*.ts`): the glue that turns the emitter's declarations into
+   Dafny values and the results back. `test/verified.test.ts` checks that values cross intact.
+6. **The printers** (`src/*.ts`): the TypeScript that turns a proven plan into Go text, including
+   the field each statement is printed for. Covered by the tests against Go and by the planted
+   bugs of `tools/printer-mutants.json` (nightly).
+7. **The toolchain**: Dafny 4.11 and Z3 4.12.1 (pinned, Z3 by checksum; Dafny's known unsound
+   automatic induction is turned off and refused), the Dafny-to-JavaScript compiler that produces
+   `dafny.generated.ts`, and the Go compiler.
+8. **What is not proven at all**: see "What is not proven (yet)" below.
+
 ### What the theorems assume
 
 The theorems are joined where one proves what another assumes (`Server.ServerRoutes`,
