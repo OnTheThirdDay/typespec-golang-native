@@ -10,6 +10,17 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-22
+
+### Fixed
+
+- Readable messages list the JSON types of a union in the declaration order of its variants
+  again: `string | string[]` gives "must be a string or an array". Since 0.4.0 they were sorted
+  by kind ("must be an array or a string"). Which variants are chosen is unchanged. Regenerate
+  to get the fix.
+- `tsgo.DurationOf` no longer converts through `uint64`, which gosec reported as possible
+  integer overflow (G115). The conversions were safe, and the results are unchanged.
+
 ## [0.4.1] - 2026-12-22
 
 ### Changed
