@@ -1,3 +1,18 @@
+// A soundness bug of Dafny 4.11.0: automatic induction proves a false lemma, and with it `false`.
+//
+//   dotnet dafny verify tools/dafny/induction-unsound.dfy          -> 7 verified, 0 errors
+//
+// R is false (see the comment above it), yet it verifies with an empty body, and Witness then
+// proves `false`. The bug needs both:
+//  - induction on the sequence fs: Dafny adds it on its own by default, or {:induction fs} asks
+//    for it (as here); with {:induction vs} or {:induction i}, R is correctly refused;
+//  - the precondition that quantifies over the elements of fs (distinct names); without it, R is
+//    correctly refused.
+// --manual-lemma-induction (set in packages/typespec-go/verified/dfyconfig.toml) stops the
+// induction Dafny adds on its own, but not an {:induction ...} attribute: without the attribute
+// and with that option, or with {:induction false}, R is correctly refused. tools/dafny/dafny.mjs
+// therefore refuses any {:induction ...} attribute in the proofs.
+
 datatype Option<T> = None | Some(value: T)
 datatype Read<T> = Absent | Value(v: T) | Error
 datatype Kind = Single | Many

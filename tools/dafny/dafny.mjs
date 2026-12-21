@@ -12,7 +12,7 @@
 // and testing the emitter needs neither .NET nor Dafny.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,7 +74,19 @@ function dafny(args) {
   return run("dotnet", ["dafny", ...args, "--solver-path", z3Path()]);
 }
 
+// Dafny 4.11 proves false lemmas by induction it adds itself (tools/dafny/induction-unsound.dfy).
+// dfyconfig.toml turns that off, but an {:induction ...} attribute still asks for it: every
+// induction step is written out instead.
+function noInduction() {
+  const dir = dirname(project);
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".dfy"))) {
+    const m = /\{:induction(?!\s+false\s*\})[^}]*\}/.exec(readFileSync(join(dir, f), "utf8"));
+    if (m) throw new Error(`${f}: ${m[0]} asks Dafny for automatic induction, which is unsound in Dafny 4.11; write the induction steps instead`);
+  }
+}
+
 function verify() {
+  noInduction();
   dafny(["verify", project]);
 }
 

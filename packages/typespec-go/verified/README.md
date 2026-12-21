@@ -447,7 +447,8 @@ The trusted parts are these:
 - the glue and the printers;
 - the Dafny toolchain. Dafny 4.11's automatic induction for lemmas has proven a false lemma
   (`tools/dafny/induction-unsound.dfy` proves `false` with it). The proofs turn it off
-  (`manual-lemma-induction` in `dfyconfig.toml`) and write out every induction step.
+  (`manual-lemma-induction` in `dfyconfig.toml`) and write out every induction step;
+  `tools/dafny/dafny.mjs` refuses an `{:induction ...}` attribute, which would ask for it again.
 
 Each piece is small and mirrors the code it describes, so it can be checked by reading.
 
