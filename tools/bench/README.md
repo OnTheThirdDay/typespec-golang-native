@@ -42,32 +42,32 @@ allocation counts are steadier.
 
 | Benchmark | Generated | Handwritten | Handwritten, strict |
 |---|---|---|---|
-| `CreateSmall` | 13.9 µs, 102 allocs | 8.9 µs, 46 allocs | 15.2 µs, 161 allocs |
-| `CreateItems` 10 | 26 µs, 277 allocs | 15 µs, 101 allocs | 39 µs, 525 allocs |
-| `CreateItems` 50 | 82 µs, 925 allocs | 42 µs, 307 allocs | 129 µs, 1,932 allocs |
-| `CreateItems` 200 (6 KB) | 309 µs, 3,338 allocs | 151 µs, 1,164 allocs | 469 µs, 7,290 allocs |
-| `Tree` depth 2 | 12.6 µs, 118 allocs | 7.8 µs, 60 allocs | 15.3 µs, 186 allocs |
-| `Tree` depth 8 | 37 µs, 408 allocs | 20 µs, 162 allocs | 47 µs, 647 allocs |
-| `Tree` depth 32 | 220 µs, 1,565 allocs | 81 µs, 553 allocs | 181 µs, 2,458 allocs |
-| `CreateInvalid` | 12.1 µs, 82 allocs | 7.8 µs, 52 allocs | 14.6 µs, 169 allocs |
-| `Read` | 6.0 µs, 63 allocs | 3.7 µs, 27 allocs | 3.9 µs, 27 allocs |
-| `CreateLargeParallel` | 157 µs, 3,345 allocs | 65 µs, 1,169 allocs | 201 µs, 7,301 allocs |
-| `ValidateLarge` | 20.6 µs, 403 allocs | 16.2 µs, 500 allocs | |
-| `DecodeLarge` | 93 µs, 622 allocs | 88 µs, 631 allocs | 408 µs, 6,756 allocs |
+| `CreateSmall` | 6.7 µs, 66 allocs | 5.1 µs, 46 allocs | 14.3 µs, 161 allocs |
+| `CreateItems` 10 | 18 µs, 158 allocs | 13 µs, 101 allocs | 34 µs, 525 allocs |
+| `CreateItems` 50 | 51 µs, 486 allocs | 35 µs, 307 allocs | 111 µs, 1,932 allocs |
+| `CreateItems` 200 (6 KB) | 195 µs, 1,698 allocs | 125 µs, 1,164 allocs | 391 µs, 7,290 allocs |
+| `Tree` depth 2 | 9.1 µs, 82 allocs | 7.1 µs, 60 allocs | 13.2 µs, 186 allocs |
+| `Tree` depth 8 | 25 µs, 264 allocs | 17 µs, 162 allocs | 40 µs, 647 allocs |
+| `Tree` depth 32 | 146 µs, 989 allocs | 58 µs, 553 allocs | 143 µs, 2,458 allocs |
+| `CreateInvalid` | 14.2 µs, 83 allocs | 8.3 µs, 52 allocs | 14.1 µs, 169 allocs |
+| `Read` | 3.2 µs, 39 allocs | 2.8 µs, 27 allocs | 2.8 µs, 27 allocs |
+| `CreateLargeParallel` | 122 µs, 1,701 allocs | 51 µs, 1,169 allocs | 169 µs, 7,301 allocs |
+| `ValidateLarge` | 16.9 µs, 403 allocs | 13.2 µs, 500 allocs | |
+| `DecodeLarge` | 64 µs, 623 allocs | 77 µs, 631 allocs | 331 µs, 6,756 allocs |
 
-With a JSON body, the generated handler is faster than the strict handwritten one, except for
-deep nesting. It costs 1.5 to 2.7 times as much as plain `encoding/json`, which checks less, and
-1.6 times as much for a request with parameters only (`Read`), where both handwritten handlers
-do the same.
+With a valid JSON body the generated handler is faster than the strict handwritten one, except at
+depth 32, where they are even. A refused body (`CreateInvalid`) costs the same as in the strict
+handler. The generated handler costs 1.3 to 2.5 times as much as plain `encoding/json`, which
+checks less, and 1.15 times as much for a request with parameters only (`Read`).
 
 ### What changed
 
 | Benchmark | Before | After |
 |---|---|---|
-| `ValidateLarge` | 129 µs, 3,619 allocs | 20.6 µs, 403 allocs |
-| `DecodeLarge` | 597 µs, 9,983 allocs | 93 µs, 622 allocs |
-| `CreateLarge` | 1,150 µs, 15,937 allocs | 309–360 µs, 3,338 allocs |
-| `CreateSmall` | 19.2 µs, 287 allocs | 13.9 µs, 102 allocs |
+| `ValidateLarge` | 129 µs, 3,619 allocs | 16.9 µs, 403 allocs |
+| `DecodeLarge` | 597 µs, 9,983 allocs | 64 µs, 623 allocs |
+| `CreateLarge` | 1,150 µs, 15,937 allocs | 195–310 µs, 1,698 allocs |
+| `CreateSmall` | 19.2 µs, 287 allocs | 6.7 µs, 66 allocs |
 
 - **Validation**: `Validator.At` built the JSON Pointer of every position with `fmt.Sprint`,
   escaping and concatenation, also for checks that pass. It is now built only when a violation
@@ -81,10 +81,22 @@ do the same.
   and every error stay the same. `runtime/fastjson_test.go` checks this against `encoding/json`
   and the previous code, with random and fuzzed input.
 
+- **Writing**: strings and property names went through a new `json.Encoder` each, even when
+  they need no escaping, and so did every property name of every object written. Those are now
+  written as they are; anything that needs escaping goes to the previous code, so the bytes are
+  the same (`TestFastStringEncode`, `FuzzFastStringEncode`). An object reader holds four
+  properties inline instead of eight, which halves its size for small objects. Run one after the
+  other in the same session, against the runtime before this change, requests take 13 to 35% less
+  time, 21 to 37% fewer bytes and about half the allocations.
+
 ### What is left
 
-- **Writing the reply**: in `CreateLarge`, decoding and validation take about 115 µs of the
-  309–360. Most of the rest is writing the response (`MarshalJSON` through `tsgo.ObjectWriter`).
-- **Deep nesting**: each nested object still splits its own bytes again, so the cost grows with
-  depth times size (`Tree` at depth 32). An index of the containers, built in the first pass,
-  would remove that.
+- **Deep nesting**: each nested value is split again by every level above it, so the cost grows
+  with depth times size. That matters only for recursive models, where a client chooses the
+  depth: a chain of 4,000 nested `Node`s (104 KB) takes about 0.9 s against 38 ms for the strict
+  handwritten handler; before the decoder change it took 2.6 s, with `encoding/json` doing the
+  same rescans. Writing has the same shape, as each nested `MarshalJSON` copies its children's
+  bytes into its own. An index of the containers built in the first pass would make it linear,
+  but it has to reach the decoder of each nested value, which the `Codec` and
+  `json.Unmarshaler` interfaces have no room for: generated types would need another decoding
+  method. A limit on the nesting depth of request bodies would bound the cost instead.

@@ -29,13 +29,19 @@ func (w *ObjectWriter) raw(name string, value []byte) {
 		w.buf.WriteByte(',')
 	}
 	w.count++
-	key, err := w.escaping.encode(name)
-	if err != nil {
-		w.err = err
-		return
+	if plainString(name) {
+		w.buf.WriteByte('"')
+		w.buf.WriteString(name)
+		w.buf.WriteString(`":`)
+	} else {
+		key, err := w.escaping.encode(name)
+		if err != nil {
+			w.err = err
+			return
+		}
+		w.buf.Write(key)
+		w.buf.WriteByte(':')
 	}
-	w.buf.Write(key)
-	w.buf.WriteByte(':')
 	w.buf.Write(value)
 }
 
@@ -104,9 +110,9 @@ const (
 // last-one-wins decoding could make validation and business logic observe different values.
 type ObjectReader struct {
 	// members in document order; small holds them for objects of up to len(small) members, and
-	// index finds them in larger ones.
+	// index finds them in objects of more than indexAfter members.
 	members []member
-	small   [8]member
+	small   [4]member
 	index   map[string]int
 	err     error   // first failure
 	errs    []error // every failure (bounded), err first
@@ -120,6 +126,9 @@ type member struct {
 	raw  json.RawMessage
 	used bool
 }
+
+// indexAfter is the number of members up to which find searches them in order.
+const indexAfter = 8
 
 func newObjectReader() *ObjectReader {
 	r := &ObjectReader{}
@@ -135,7 +144,7 @@ func (r *ObjectReader) add(key []byte, raw json.RawMessage) bool {
 	r.members = append(r.members, member{key: key, raw: raw})
 	if n := len(r.members); r.index != nil {
 		r.index[string(key)] = n - 1
-	} else if n > len(r.small) {
+	} else if n > indexAfter {
 		r.index = make(map[string]int, 2*n)
 		for i, m := range r.members {
 			r.index[string(m.key)] = i
@@ -238,8 +247,17 @@ func (r *ObjectReader) Has(name string) bool {
 	return r.find(name) >= 0
 }
 
-// Raw returns the raw property value and marks it consumed.
+// Raw returns a copy of the raw property value and marks it consumed.
 func (r *ObjectReader) Raw(name string) (json.RawMessage, bool) {
+	raw, ok := r.take(name)
+	return bytes.Clone(raw), ok
+}
+
+// take is Raw without the copy: the value is a view of the data given to NewObjectReader, which
+// the decoders in this package use and do not keep. Every value that leaves the package is a
+// copy (Raw, ReadRawRequired, DecodeTuple), or is handed to a Codec, which must copy what it
+// keeps (see Codec).
+func (r *ObjectReader) take(name string) (json.RawMessage, bool) {
 	i := r.find(name)
 	if i < 0 {
 		return nil, false
@@ -277,7 +295,7 @@ func missing(name string) error {
 // ReadRequired decodes a required property; absence is an error. On failure dst holds the
 // partially decoded value (reported only through WithPartial by generated code).
 func ReadRequired[T any](r *ObjectReader, name string, dst *T, c Codec[T]) {
-	raw, ok := r.Raw(name)
+	raw, ok := r.take(name)
 	if !ok {
 		r.fail(missing(name))
 		return
@@ -291,7 +309,7 @@ func ReadRequired[T any](r *ObjectReader, name string, dst *T, c Codec[T]) {
 
 // ReadOptional decodes an optional property into a pointer (nil when absent).
 func ReadOptional[T any](r *ObjectReader, name string, dst **T, c Codec[T]) {
-	raw, ok := r.Raw(name)
+	raw, ok := r.take(name)
 	if !ok {
 		*dst = nil
 		return
@@ -377,7 +395,7 @@ func ReadLiteral[T any](r *ObjectReader, name string, c Codec[T]) {
 	ReadRequired(r, name, &v, c)
 }
 
-// ReadRawRequired returns the raw value of a required property.
+// ReadRawRequired returns a copy of the raw value of a required property.
 func ReadRawRequired(r *ObjectReader, name string) json.RawMessage {
 	raw, ok := r.Raw(name)
 	if !ok {
@@ -472,6 +490,9 @@ func DecodeTuple(data []byte, n int) ([]json.RawMessage, error) {
 	if len(raw) != n {
 		return nil, &DecodeError{Err: &DecodeProblem{Kind: ProblemItems, Minimum: n, Maximum: n, Message: fmt.Sprintf("expected %d elements, got %d", n, len(raw))}}
 	}
+	for i := range raw {
+		raw[i] = bytes.Clone(raw[i]) // the caller may keep them
+	}
 	return raw, nil
 }
 
@@ -482,7 +503,7 @@ func EncodeTuple(items ...[]byte) []byte {
 
 // ReadNever fails if a property of type `never` is present.
 func ReadNever(r *ObjectReader, name string) {
-	if _, ok := r.Raw(name); ok {
+	if _, ok := r.take(name); ok {
 		r.fail(WithPath(name, problemf(ProblemNever, "property of type never must be absent")))
 	}
 }

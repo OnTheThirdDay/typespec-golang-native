@@ -3,10 +3,12 @@ package tsgo
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // The fast splitter against encoding/json (fastjson.go): what it accepts, encoding/json accepts,
@@ -251,9 +253,10 @@ func FuzzFastCodecs(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) { agreeCodecs(t, data) })
 }
 
-// Objects of more members than ObjectReader.small: found through the index, repeated names refused.
+// Objects around len(ObjectReader.small) and indexAfter members: every member found, repeated
+// names refused.
 func TestFastJSONLargeObjects(t *testing.T) {
-	for _, n := range []int{7, 8, 9, 30} {
+	for _, n := range []int{1, 3, 4, 5, 7, 8, 9, 30} {
 		var b strings.Builder
 		b.WriteByte('{')
 		for i := 0; i < n; i++ {
@@ -284,4 +287,149 @@ func TestFastJSONLargeObjects(t *testing.T) {
 			t.Fatalf("%d members: %v", n, err)
 		}
 	}
+}
+
+// Nothing decoded keeps a view of the input: after the input is overwritten, every value, key and
+// raw value handed out is unchanged (the views of fastjson.go stay inside the package).
+func TestViewsDoNotEscape(t *testing.T) {
+	const doc = `{"alpha":"x","beta":{"c":[1,2]},"gamma":[true,"s"]}`
+	fresh := func() []byte { return []byte(doc) }
+	wipe := func(b []byte) {
+		for i := range b {
+			b[i] = 'X'
+		}
+	}
+
+	data := fresh()
+	raws, err := MapCodec(RawCodec).Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := []byte(`{"k1":"v1","k2":"v2"}`)
+	strs, err := MapCodec(StringCodec).Decode(words)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewObjectReader(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta, _ := r.Raw("beta")
+	gamma := ReadRawRequired(r, "gamma")
+	wipe(data)
+	wipe(words)
+	want := map[string]string{"alpha": `"x"`, "beta": `{"c":[1,2]}`, "gamma": `[true,"s"]`}
+	for k, v := range want {
+		if string(raws[k]) != v {
+			t.Fatalf("record %q: %q after the input changed", k, raws[k])
+		}
+	}
+	if len(strs) != 2 || strs["k1"] != "v1" || strs["k2"] != "v2" {
+		t.Fatalf("record of strings %q after the input changed", strs)
+	}
+	if string(beta) != want["beta"] || string(gamma) != want["gamma"] {
+		t.Fatalf("Raw %q, ReadRawRequired %q after the input changed", beta, gamma)
+	}
+
+	items := []byte(`["one",{"two":2},"three"]`)
+	items3, err := ArrayCodec(RawCodec).Decode(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tuple, err := DecodeTuple(items, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := ArrayCodec(StringCodec).Decode([]byte(`["a","b"]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wipe(items)
+	for i, v := range []string{`"one"`, `{"two":2}`, `"three"`} {
+		if string(items3[i]) != v || string(tuple[i]) != v {
+			t.Fatalf("item %d: %q %q after the input changed", i, items3[i], tuple[i])
+		}
+	}
+	if names[0] != "a" || names[1] != "b" {
+		t.Fatalf("strings %q", names)
+	}
+}
+
+// The encoders before the plain-string fast path.
+func referenceString(s string) ([]byte, error) {
+	if !utf8.ValidString(s) {
+		return nil, errors.New("string is not valid UTF-8")
+	}
+	return marshalNoEscape(s)
+}
+
+func referenceObject(e Escaping, names []string) ([]byte, error) {
+	b := []byte{'{'}
+	for i, n := range names {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		k, err := e.encode(n)
+		if err != nil {
+			return nil, err
+		}
+		b = append(append(append(b, k...), ':'), '1')
+	}
+	return append(b, '}'), nil
+}
+
+func agreeEncode(t *testing.T, s string) {
+	t.Helper()
+	got, err := StringCodec.Encode(s)
+	want, werr := referenceString(s)
+	if string(got) != string(want) || (err == nil) != (werr == nil) || err != nil && err.Error() != werr.Error() {
+		t.Fatalf("StringCodec.Encode(%q) = %q, %v; want %q, %v", s, got, err, want, werr)
+	}
+	if plainString(s) {
+		if m, err := minimalString(s); err != nil || string(m) != string(got) {
+			t.Fatalf("minimalString(%q) = %q, %v; plain gives %q", s, m, err, got)
+		}
+	}
+	for _, e := range []Escaping{EscapeDefault, EscapeMinimal} {
+		names := []string{"a", s, s + "x"}
+		w := NewObjectWriterEscaping(e)
+		for _, n := range names {
+			w.WriteRaw(n, []byte("1"))
+		}
+		got, err := w.Finish()
+		want, werr := referenceObject(e, names)
+		if string(got) != string(want) || (err == nil) != (werr == nil) || err != nil && err.Error() != werr.Error() {
+			t.Fatalf("object keys %q (escaping %d) = %q, %v; want %q, %v", names, e, got, err, want, werr)
+		}
+	}
+}
+
+var stringSeeds = []string{"", "a", "plain text", "<a href=\"x\">&amp;</a>", "\x7f", "\x00", "\x1f", "\b\f\n\r\t",
+	"\"", "\\", "é", "日本", "😀", "\u2028", "\u2029", "a\u2028b", "\u2027\u202a", "\xff", "a\xc3", "\xed\xa0\x80",
+	"\ufffd", "\xef\xbf\xbd", "</script>"}
+
+func TestFastStringEncode(t *testing.T) {
+	for _, s := range stringSeeds {
+		agreeEncode(t, s)
+	}
+	rnd := rand.New(rand.NewSource(3))
+	pieces := append([]string{"x", "Z", "0", " ", "~"}, stringSeeds...)
+	for range 20000 {
+		var b strings.Builder
+		for n := rnd.Intn(6); n >= 0; n-- {
+			if rnd.Intn(4) == 0 {
+				b.WriteByte(byte(rnd.Intn(256)))
+			} else {
+				b.WriteString(pieces[rnd.Intn(len(pieces))])
+			}
+		}
+		agreeEncode(t, b.String())
+	}
+}
+
+func FuzzFastStringEncode(f *testing.F) {
+	for _, s := range stringSeeds {
+		f.Add(s)
+	}
+	f.Fuzz(agreeEncode)
 }

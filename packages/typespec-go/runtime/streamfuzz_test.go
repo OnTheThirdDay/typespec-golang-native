@@ -122,7 +122,7 @@ type recordingWriter struct {
 	afterStatus bool // every write came after the status
 }
 
-func (w *recordingWriter) Header() http.Header { return w.header }
+func (w *recordingWriter) Header() http.Header    { return w.header }
 func (w *recordingWriter) WriteHeader(status int) { w.statuses = append(w.statuses, status) }
 func (w *recordingWriter) Write(b []byte) (int, error) {
 	w.writes++

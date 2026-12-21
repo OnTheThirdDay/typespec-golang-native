@@ -15,6 +15,10 @@ import (
 
 // Codec converts between a Go value and its JSON encoding. Generated code composes codecs so
 // that TypeSpec encodings (e.g. `@encode("rfc7231")`) apply at any nesting depth.
+//
+// Decode must not modify data, nor keep it or a part of it after it returns: copy what the value
+// keeps, as json.Unmarshaler requires. data is often a view of a larger input, such as a request
+// body or the bytes given to json.Unmarshal, which its owner may reuse.
 type Codec[T any] struct {
 	Encode func(v T) ([]byte, error)
 	Decode func(data []byte) (T, error)
@@ -258,6 +262,9 @@ func validJSONUnicode(data []byte) bool {
 // StringCodec encodes Go strings as JSON strings; JSON null and non-strings are rejected.
 var StringCodec = Codec[string]{
 	Encode: func(v string) ([]byte, error) {
+		if plainString(v) {
+			return appendPlainString(make([]byte, 0, len(v)+2), v), nil
+		}
 		if !utf8.ValidString(v) {
 			return nil, errors.New("string is not valid UTF-8")
 		}
@@ -734,6 +741,35 @@ func MustDecode[T any](c Codec[T], data string) T {
 		panic(fmt.Sprintf("tsgo: invalid generated constant %s: %v", data, err))
 	}
 	return v
+}
+
+// plainString reports whether s is written unchanged between quotes by every escaping of this
+// package (encoding/json without HTML escaping, and EscapeMinimal): valid UTF-8 without a
+// quote, a backslash, a control character, U+2028 or U+2029.
+func plainString(s string) bool {
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c < 0x20 || c == '"' || c == '\\' {
+				return false
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 || r == '\u2028' || r == '\u2029' {
+			return false
+		}
+		i += size
+	}
+	return true
+}
+
+// appendPlainString appends s between quotes; s must be plain (plainString).
+func appendPlainString(dst []byte, s string) []byte {
+	dst = append(dst, '"')
+	dst = append(dst, s...)
+	return append(dst, '"')
 }
 
 func marshalNoEscape(v any) ([]byte, error) {
