@@ -725,7 +725,8 @@ sits outside them:
 
 ## Working on it
 
-Dafny runs as a repo-local .NET tool (`dotnet-tools.json`, so you need the .NET 8 SDK).
+Dafny runs as a repo-local .NET tool (`dotnet-tools.json`, so you need the .NET 8 SDK). .NET 8 is past its end of life; moving to a supported .NET and a newer Dafny is tracked in
+[docs/dafny-migration.md](../../../docs/dafny-migration.md).
 The script downloads the Z3 solver once into `.tools/` and checks it against a pinned SHA-256.
 
 ```sh
