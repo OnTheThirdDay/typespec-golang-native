@@ -19,8 +19,29 @@ export interface UnionPlans {
 
 /** The JSON kinds a value of t can have (tsgo.Kind* constants); undefined = any. */
 export function kindsOf(g: GoModelGenerator, t: GoType): string[] | undefined {
-  const kinds = g.unions.kinds.kinds(reader(t));
-  return kinds.length === ALL.length ? undefined : kinds.map((k) => GO_KINDS[k]);
+  const r = reader(t);
+  const kinds = g.unions.kinds.kinds(r);
+  if (kinds.length === ALL.length) return undefined;
+  // The verified core decides the set; the order is the declaration order of the variants (as
+  // before 0.4.0), which diagnostic reports show.
+  const ordered = declarationOrder(r, new Set()).filter((k) => kinds.includes(k));
+  return [...new Set([...ordered, ...kinds])].map((k) => GO_KINDS[k]);
+}
+
+/** The kinds r can read, in the declaration order of variants, nullable last; may repeat. */
+function declarationOrder(r: Reader<Decl>, seen: Set<Decl>): Kind[] {
+  switch (r.kind) {
+    case "codec":
+      return r.kinds;
+    case "nullable":
+      return [...declarationOrder(r.inner, seen), "null"];
+    case "named": {
+      if (seen.has(r.decl)) return [];
+      const inner = new Set(seen).add(r.decl);
+      const d = readerDecl(r.decl);
+      return d.kind === "single" ? declarationOrder(d.reader, inner) : d.variants.flatMap((v) => declarationOrder(v, inner));
+    }
+  }
 }
 
 function reader(t: GoType): Reader<Decl> {

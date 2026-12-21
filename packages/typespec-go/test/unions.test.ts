@@ -537,3 +537,52 @@ func TestKinds(t *testing.T) {
     expect(out.Decoded).toBeGreaterThan(found.length);
   }, 300_000);
 });
+
+// The JSON types of a union, in diagnostic metadata and so in readable messages, are listed in
+// the declaration order of its variants (as before 0.4.0, which sorted them by kind).
+const ORDER_SPEC = `
+import "@typespec/http";
+using Http;
+union Inner { n: int32, s: string }
+union Outer { i: Inner, b: boolean }
+model M { tags: string | string[]; mixed: int32 | string | null; o: Outer; }
+@route("/m") @post op m(@body body: M): void;
+`;
+
+describe("the JSON types of unions in diagnostics", () => {
+  it("follow the declaration order of the variants", async () => {
+    const { diagnostics, dir } = await generateGoPackage(ORDER_SPEC, "union-order", { diagnostics: true });
+    expect(diagnostics.map((d) => d.message)).toEqual([]);
+    const go = readFileSync(join(dir, "models.go"), "utf8");
+    expect(go).toContain(`{Name: "tags", Types: []string{"string", "array"}}`);
+    expect(go).toContain(`{Name: "mixed", Types: []string{"number", "string", "null"}}`);
+    expect(go).toContain(`{Name: "o", Types: []string{"number", "string", "boolean"}}`);
+    expect(go).toContain(`Types: []string{"number", "string"}, Kinds: []tsgo.JSONKind{tsgo.KindNumber, tsgo.KindString}`);
+    writeFileSync(
+      join(dir, "order_test.go"),
+      `package gen
+
+import (
+\t"encoding/json"
+\t"fmt"
+\t"testing"
+
+\ttsgo "example.com/gen/tsgo"
+)
+
+func TestOrder(t *testing.T) {
+\tvar m M
+\terr := json.Unmarshal([]byte(\`{"tags":1,"mixed":true,"o":[]}\`), &m)
+\tfor _, d := range tsgo.Diagnose(err, tsgo.DiagnosticOptions{}).Problems() {
+\t\tfmt.Printf("%s: %s\\n", d.Pointer, d.Message)
+\t}
+}
+`,
+    );
+    const r = runGo(dir, ["test", "-count=1", "-v", "-run", "TestOrder", "."]);
+    expect(r.ok, r.output).toBe(true);
+    expect(r.output).toContain("/tags: must be a string or an array");
+    expect(r.output).toContain("/mixed: must be a number, a string or null");
+    expect(r.output).toContain("/o: must be a number, a string or a boolean");
+  }, 300_000);
+});
