@@ -27,7 +27,7 @@ using Http.Streams;
 model Inner { @minValue(1) level?: int32 = 0; note?: string; }
 model Payload { @maxLength(3) name: string; count?: int32 = 2; inner?: Inner; @maxItems(2) tags?: string[]; ratio?: float64; }
 @route("/echo") @post
-op echo(@header @maxItems(3) tags: string[], @header mode?: string = "fast", @body body: Payload): Payload;
+op echo(@header @maxItems(3) tags: string[], @header mode?: string = "fast", @header scale?: float32, @body body: Payload): Payload;
 @route("/maybe") @post op maybe(@body body?: Payload): void;
 @route("/lines") @post op lines(stream: JsonlStream<Inner>): void;
 `;
@@ -63,6 +63,9 @@ const CASES: Case[] = [
   // Inputs that cannot be read.
   { headers: { tags: ["x"], mode: ["a", "b"] }, body: `{"name":"ab"}`, want: "BadRequest mode" },
   { headers: {}, body: `{"name":"ab"}`, want: "BadRequest tags" },
+  // A float parameter is a JSON number: no NaN, no infinity, nothing out of the range of float32.
+  { headers: { tags: ["x"], scale: ["1.5"] }, body: `{"name":"ab"}`, want: called(["x"], "fast", { name: "ab", count: 2 }) },
+  ...["NaN", "nan", "Inf", "+Inf", "-Infinity", "infinity", "1e39", "-3.5e38", "1e400"].map((s): Case => ({ headers: { tags: ["x"], scale: [s] }, body: `{"name":"ab"}`, want: "BadRequest scale" })),
   { headers: { tags: ["x"] }, body: `{`, want: "BadRequest body" },
   { headers: { tags: ["x"] }, body: `{"count":1}`, want: "BadRequest body" },
   { headers: { tags: ["x"] }, body: `{"name":"ab","inner":null}`, want: "BadRequest body" },

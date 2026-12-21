@@ -77,6 +77,17 @@ function declarations(rnd: (n: number) => number): Map<string, Declared> {
     out.set(m, { k: "model", props, additional: rnd(3) ? undefined : type(1, any) });
   });
   UNIONS.forEach((u, i) => out.set(u, { k: "union", envelope: i === 0, variants: [models[rnd(5)], models[rnd(5)]] }));
+  // Fields of the same Go type with different checks: a check printed for the wrong field shows.
+  const str: T = { k: "string" };
+  out.set("P", {
+    k: "model",
+    props: [
+      { name: "p0", optional: false, type: str, min: 2 },
+      { name: "p1", optional: false, type: str },
+      { name: "p2", optional: true, type: str },
+      { name: "p3", optional: true, type: str, min: 3 },
+    ],
+  });
   return out;
 }
 

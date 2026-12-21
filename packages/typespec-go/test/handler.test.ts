@@ -145,7 +145,7 @@ func (a app) item() Item {
 }
 
 func (a app) Plain(_ context.Context, r PlainRequestObject) (PlainResponseObject, error) {
-	a.called([]bool{r.ID == 5, r.Limit == 5, r.Trace == 5, seven(r.Size)}, false, seven(r.Size), r.Validate())
+	a.called([]bool{r.ID == 5, r.Limit == 6, r.Trace == 7, seven(r.Size)}, false, seven(r.Size), r.Validate())
 	switch a.w.Reply {
 	case "error":
 		return nil, errors.New("failed")
@@ -156,7 +156,7 @@ func (a app) Plain(_ context.Context, r PlainRequestObject) (PlainResponseObject
 }
 
 func (a app) Expand(_ context.Context, r ExpandRequestObject) (ExpandResponseObject, error) {
-	a.called([]bool{r.ID == 5, r.Limit == 5, seven(r.Size)}, r.Body.N == 1, seven(r.Size), r.Validate())
+	a.called([]bool{r.ID == 5, r.Limit == 6, seven(r.Size)}, r.Body.N == 1, seven(r.Size), r.Validate())
 	switch a.w.Reply {
 	case "error":
 		return nil, errors.New("failed")
@@ -264,7 +264,9 @@ func serve(w world) []string {
 		}
 	}
 	h := &strictHandler{ssi: app{w, &events}, opts: opts.Resolve()}
-	input := func(i int) string { return good(i >= len(w.Inputs) || w.Inputs[i], "5", "x") }
+	// Each input has its own value (id 5, limit 6, trace 7), so a value bound to the field of
+	// another parameter of the same type is seen.
+	input := func(i int) string { return good(i >= len(w.Inputs) || w.Inputs[i], fmt.Sprint(5+i), "x") }
 	query := ""
 	if w.Op == "Plain" || w.Op == "Expand" {
 		query = "limit=" + input(1)

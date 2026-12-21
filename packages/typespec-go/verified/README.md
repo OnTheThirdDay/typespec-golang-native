@@ -191,10 +191,24 @@ generated handler does exactly what `OperationSpec.Expected` says, with the valu
 - `EncodingFailureHandled`: a reply that `MarshalJSON` cannot encode (a NaN float, say) writes
   nothing, and goes to `ResponseErrorHandler` (`Handler.EncodingFailuresHandled`).
 
-The checks run on Go values, and the specification checks JSON. `Validate.Typed` states only that
-each value has its Go type, and `Validate.TypedSameValues` proves from it that the checks see
-the JSON that Go writes for the value. `Checks.SentReports` proves that this JSON has the same
-violations as the JSON the client sent.
+The checks run on Go values, and the specification checks JSON. `Validate.Typed` states that each
+value has its Go type, and `Validate.TypedSameValues` proves from it that the checks see the JSON
+that Go writes for the value. `Checks.SentReports` proves that this JSON has the same violations
+as the JSON the client sent. Two limits:
+
+- The correspondence is relative to `view`, the function that gives the Go value at each site of
+  a check. `Typed` adds that this value has the right type. It does not prove that `view` reads
+  the right Go field: that a check reads the field it is printed for is up to the printer, and is
+  tested (`tools/printer-mutants.mjs`).
+- The model's floats are finite (`GoModel.GFloat` holds a real), so `Typed` takes as given that a
+  float that is checked is not NaN or infinite. Go's types do not ensure this. In a request it
+  holds: such a value comes from JSON, which has no NaN or infinity and whose numbers out of
+  range Go refuses; from the text of a parameter or form field, which must be a JSON number
+  (`tsgo.Float64Text`, `Float32Text`: `NaN`, `Inf`, `Infinity` and numbers out of range are
+  refused, tested in `runtime/runtime2_test.go` and `test/operation.test.ts`); or from a default,
+  which is a finite literal. In a reply the application can
+  return NaN: with `ValidateResponses` the finite check reports it, and without it the encoding
+  fails and nothing is written (`EncodingFailureHandled`).
 
 `AssumedHolds` shows that the hypotheses can all hold together, for an operation with a list
 header, an optional header with a default and a JSON body.
@@ -456,6 +470,12 @@ plant in the proven code: an exclusive bound checked as inclusive, a null value 
 wildcard that matches an empty segment, and others. CI plants each one and fails if every proof
 still passes.
 
+The proofs end at the plans that the TypeScript printer turns into Go text. `tools/printer-mutants.json`
+lists bugs to plant in that printer: a parameter, property, default or check moved to another
+field of the same Go type (so the Go still compiles), a step left out, an error ignored. For each,
+`node tools/printer-mutants.mjs` rebuilds the emitter and runs the tests against Go, which must
+fail. A bug caught only because the generated Go no longer compiles is marked as such.
+
 ## Files
 
 | File | Role | Trusted? |
@@ -540,7 +560,8 @@ application's values, and each one is tested or bounded:
 | `ExactText` | `ScalarSpec` | The runtime reads exactly the numbers within its limits of digits and exponent, and refuses the others. | `test/scalars.test.ts` |
 | IEEE rounding | `Spec.RoundBinary` | The four facts hold of float32 and float64 (`Consistency.dfy`: they cannot contradict each other). | `runtime/gomodel_test.go` |
 | How ServeMux reads a path | `TemplateSpec.MuxPath`, `NoSlashSegment` | The segments it matches, each unescaped; `tsgo.Routable` refuses `%2F`. | `test/routes.test.ts`, `test/templates.test.ts` |
-| Go's types | `Operation.OperationCorrect` (`Validate.Typed(sites, view)`) | The Go value at each site of a check has the Go type of that site. The Go compiler enforces this. (`Validate.ValidationCorrect` still takes `SameValues`; `TypedSameValues` proves it from `Typed`.) | The Go compiler |
+| Go's types | `Operation.OperationCorrect` (`Validate.Typed(sites, view)`) | The Go value at each site of a check has the Go type of that site, and a float there is finite. The compiler ensures the type; finiteness holds for values read from requests (see above). (`Validate.ValidationCorrect` still takes `SameValues`; `TypedSameValues` proves it from `Typed`.) | The Go compiler; `test/handler.test.ts` (a NaN reply) |
+| The printer reads the right fields | `view`, and the field names that the printed Go uses | Each check, default and JSON property of a proven plan is printed for the Go field it belongs to, and each parameter goes to its own field. | `tools/printer-mutants.mjs` (fields swapped with others of the same type), `test/handler.test.ts`, `test/operation.test.ts` |
 | The Go runtime as modelled | `OperationSpec` (`View`, `GoParam`, `GoBody`, `GoItem`, `Put`) | `tsgo.DecodeHeaderValue`, `tsgo.DecodeHeaderArray`, `tsgo.DecodeBody` and the JSON Lines reader return what the model says; a step changes only the fields the model says. | `test/operation.test.ts`, `test/handler.test.ts` |
 | The reply has JSON | `Operation.OperationCorrect` (`Proper`) | The application returns a value whose leaves can be written. Go's types give the rest. Without this contract, a reply that cannot be encoded is still handled: nothing is written and `ResponseErrorHandler` gets it (`EncodingFailureHandled`). | `test/handler.test.ts`, `test/operation.test.ts` (a NaN reply) |
 
@@ -620,7 +641,8 @@ sits outside them:
   JavaScript engine, `RegexSpec.EcmaTest`, and Go's `regexp` with the printed translation.
 - `test/handler.test.ts` sends requests to generated handlers for every combination of outcomes
   (authentication, each input, the constraints, the reply, the server options), and compares what
-  happens with `HandlerSpec.Expected`.
+  happens with `HandlerSpec.Expected`. Each parameter is sent with its own value, so a value bound
+  to the field of another parameter of the same type is seen.
 - `test/operation.test.ts` sends raw requests to a generated handler: list headers split over
   lines, defaults at every depth (one that breaks its own constraint, to show that defaults come
   before the checks), every violation of a request, and inputs that cannot be read. It also sends
@@ -680,6 +702,7 @@ node tools/dafny/dafny.mjs verify   # check the proofs
 node tools/dafny/dafny.mjs build    # check, then regenerate src/verified/dafny.generated.ts
 node tools/dafny/dafny.mjs check    # check, and fail if the generated file is stale (CI)
 node tools/dafny/dafny.mjs mutants  # plant the bugs of mutants.json; each must fail a proof (CI)
+node tools/printer-mutants.mjs      # plant bugs in the Go printer; each must fail a test
 ```
 
 Building and testing the emitter needs neither .NET nor Dafny, because the compiled core is

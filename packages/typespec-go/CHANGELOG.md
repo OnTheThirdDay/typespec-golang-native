@@ -33,6 +33,11 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
   and `ResponseErrorHandler` gets the error). The proof that checks see the right values no
   longer assumes it: it follows from Go's types. Reading a query list that is not exploded
   (`tsgo.DecodeQueryList`) is proven. Generated code is unchanged.
+- Bugs planted in the TypeScript that prints the Go (`tools/printer-mutants.mjs`) must make the
+  tests against Go fail: parameters, properties, defaults and checks moved to another field of the
+  same Go type, steps left out, errors ignored. To catch all of them, the handler test now sends
+  each parameter with its own value, and the validation test always declares fields of the same
+  type with different checks.
 - The axioms of the proofs are shown not to contradict each other.
 - The proofs also pass with the nightly build of Dafny, which fixes the soundness bug of automatic
   induction. A few quantified variables now have their types written out, which both versions

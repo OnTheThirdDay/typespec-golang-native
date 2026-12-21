@@ -352,4 +352,22 @@ func TestTimesAndDurationsAreNotChanged(t *testing.T) {
 			t.Errorf("integer %q: accepted", s)
 		}
 	}
+	// Parameters, form fields and keys hold finite floats only: every spelling strconv.ParseFloat
+	// accepts for NaN or an infinity is refused, and so is a number out of range.
+	for _, s := range []string{"NaN", "nan", "+NaN", "Inf", "+Inf", "-Inf", "inf", "Infinity", "-infinity", "INFINITY", "1e400", "-1e400", "0x1p2000"} {
+		if f, err := Float64Text.Parse(s); err == nil {
+			t.Errorf("float64 %q: accepted as %v", s, f)
+		}
+		if f, err := Float32Text.Parse(s); err == nil {
+			t.Errorf("float32 %q: accepted as %v", s, f)
+		}
+	}
+	for _, s := range []string{"1e39", "-3.5e38", "3.5e38"} {
+		if f, err := Float32Text.Parse(s); err == nil {
+			t.Errorf("float32 %q: accepted as %v", s, f)
+		}
+	}
+	if f, err := Float32Text.Parse("3.4e38"); err != nil || math.IsInf(float64(f), 0) {
+		t.Errorf("float32 3.4e38: %v %v", f, err)
+	}
 }
