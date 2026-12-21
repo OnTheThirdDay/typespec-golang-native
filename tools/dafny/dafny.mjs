@@ -92,7 +92,8 @@ async function mutants(only = "") {
       const source = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
       if (source.split(m.old).length !== 2) throw new Error(`mutant "${m.name}": its text must occur once in ${m.file}`);
       writeFileSync(file, source.replace(m.old, () => m.new));
-      const args = ["dafny", "verify", join(dir, "dfyconfig.toml"), "--filter-position", m.file, "--solver-path", z3];
+      // A bug in a model (*Spec.dfy) fails a proof in another file, named by "proof".
+      const args = ["dafny", "verify", join(dir, "dfyconfig.toml"), "--filter-position", m.proof ?? m.file, "--solver-path", z3];
       const { code, output } = await new Promise((done, fail) => {
         const p = spawn("dotnet", args, { cwd: root });
         let output = "";
@@ -138,7 +139,7 @@ function compile() {
       js.trimEnd(),
       "",
       "// The compiled modules, for src/verified/*.ts.",
-      "const dafny: any = { _dafny, Spec, GoModel, Lower, Merge, RouteSpec, Routes, ValidateSpec, Validate };",
+      "const dafny: any = { _dafny, Spec, GoModel, Lower, Merge, RouteSpec, Routes, ValidateSpec, Validate, UnionSpec, Unions, RegexSpec, Regex, HandlerSpec, Handler, DefaultsSpec, Defaults, ObjectSpec, Objects, UriSpec, Uris, ScalarSpec, Scalars };",
       "export default dafny;",
       "",
     ].join("\n");

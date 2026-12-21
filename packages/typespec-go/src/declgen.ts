@@ -2,8 +2,11 @@
 import { getNamespaceFullName, resolveEncodedName, type Type } from "@typespec/compiler";
 import { emitDefaultGetters, emitUnionAccessors, omittedAccessorsDoc } from "./accessors.js";
 import { emitObjectInfo, goStrings, goValues, jsonTypes, objectInfoRef } from "./diagmeta.js";
+import { printDefaultsMethod } from "./defaults.js";
 import { Code, declRef, docComment, goRawString, goString } from "./gowriter.js";
 import { arrayType, type Decl, type Field, type GoModelGenerator, type GoType } from "./model.js";
+import { printReads, printWrites } from "./objects.js";
+import { kindsOf } from "./unions.js";
 import { printMethod, printStmts } from "./validation.js";
 
 /** Assigns final Go names: colliding names are namespace-qualified, then numbered. */
@@ -72,19 +75,16 @@ export function emitValidateMethods(N: string, recv: string, doc: string, body: 
   out.line();
 }
 
-/** Fixpoint for hasDefaults / nullUnset across the declaration graph. */
+/** Fixpoint for nullUnset across the declaration graph. */
 export function computeFlags(decls: Decl[], nullUnsetResponses = false): void {
   for (const d of decls) {
-    d.hasDefaults = false;
     d.nullUnset = false;
   }
   for (let changed = true; changed; ) {
     changed = false;
     for (const d of decls) {
-      const defaults = declHasDefaults(d);
       const nullUnset = nullUnsetResponses && declNullUnset(d);
-      if (defaults !== d.hasDefaults || nullUnset !== d.nullUnset) {
-        d.hasDefaults = defaults;
+      if (nullUnset !== d.nullUnset) {
         d.nullUnset = nullUnset;
         changed = true;
       }
@@ -117,21 +117,6 @@ function codecFor(t: GoType, response: boolean): string {
 /** The response encoding method of a declaration with nullUnset (unexported, used by the server). */
 function responseMethodDoc(): string {
   return docComment("MarshalResponseJSON encodes the value as a server response body: the unset optional nullable\nproperties selected by response-unset-nullable (here and in nested values) are written as null.");
-}
-
-function declHasDefaults(d: Decl): boolean {
-  switch (d.kind) {
-    case "model":
-      return (d.fields ?? []).some((f) => !f.never && (f.defaultJson !== undefined || (!f.literal && f.type.hasDefaults()))) || !!d.additional?.hasDefaults();
-    case "union":
-    case "poly":
-      return (d.variants ?? []).some((v) => v.type.hasDefaults()) || !!d.fallback?.type.hasDefaults();
-    case "tuple":
-      return (d.tupleItems ?? []).some((t) => t.hasDefaults());
-    case "array":
-      return !!d.arrayElem?.hasDefaults();
-  }
-  return false;
 }
 
 // ------------------------------------------------------------------------------------------ emit
@@ -235,18 +220,7 @@ Properties excluded by visibility (accepted and discarded when decoding): ${[...
     out.raw(response ? responseMethodDoc() : docComment("MarshalJSON implements json.Marshaler."));
     out.open(`func (m ${N}) ${response ? "MarshalResponseJSON" : "MarshalJSON"}() ([]byte, error) {`);
     out.line(g.escaping === "tsgo.EscapeDefault" ? "w := tsgo.NewObjectWriter()" : `w := tsgo.NewObjectWriterEscaping(${g.escaping})`);
-    for (const f of fields) {
-      if (f.never) continue;
-      const codec = codecFor(f.type, response);
-      if (f.literal) out.line(`tsgo.WriteField(w, ${goString(f.json)}, ${f.type.expr}(${f.literal.value}), ${f.literal.codec})`);
-      else if (response && f.nullInResponse) out.line(`tsgo.WriteOptionalOrNull(w, ${goString(f.json)}, m.${f.goName}, ${codec})`);
-      else if (f.optional) out.line(`tsgo.WriteOptionalField(w, ${goString(f.json)}, m.${f.goName}, ${codec})`);
-      else out.line(`tsgo.WriteField(w, ${goString(f.json)}, m.${f.goName}, ${codec})`);
-    }
-    if (d.additional) {
-      const names = fields.map((f) => goString(f.json)).join(", ");
-      out.line(`tsgo.${g.orderedRecords ? "WriteAdditionalOrdered" : "WriteAdditional"}(w, m.AdditionalProperties, ${codecFor(d.additional, response)}${names ? ", " + names : ""})`);
-    }
+    printWrites(g, d, response, (t) => codecFor(t, response), out);
     out.line("return w.Finish()");
     out.close();
     out.line();
@@ -258,20 +232,9 @@ Properties excluded by visibility (accepted and discarded when decoding): ${[...
   out.line("r, err := tsgo.NewObjectReader(data)");
   out.open("if err != nil {").line("return err").close();
   out.line(`var out ${N}`);
-  for (const f of fields) {
-    if (f.never) out.line(`tsgo.ReadNever(r, ${goString(f.json)})`);
-    else if (f.literal) out.line(`tsgo.ReadLiteral(r, ${goString(f.json)}, ${f.literal.codec})`);
-    else if (f.optional) out.line(`tsgo.ReadOptional(r, ${goString(f.json)}, &out.${f.goName}, ${f.type.codec})`);
-    else out.line(`tsgo.ReadRequired(r, ${goString(f.json)}, &out.${f.goName}, ${f.type.codec})`);
-  }
-  if (d.ignored?.length) {
-    const names = [...new Set(d.ignored.map((p) => resolveEncodedName(g.program, p, "application/json")))];
-    out.line(`r.Ignore(${names.map(goString).join(", ")}) // excluded by visibility: accepted and discarded`);
-  }
-  if (d.additional) out.line(`tsgo.${g.orderedRecords ? "ReadAdditionalOrdered" : "ReadAdditional"}(r, &out.AdditionalProperties, ${d.additional.codec})`);
   // On failure the properties that decoded are kept (tsgo.Partial): *m is left unchanged.
   const partial = g.diagnosticMetadata ? `tsgo.WithPartialObject(err, out, ${objectInfoRef(d)})` : "tsgo.WithPartial(err, out)";
-  out.open(`if err := r.Finish(${d.closed ? "tsgo.RejectUnknown" : g.unknownPolicy}); err != nil {`).line(`return ${partial}`).close();
+  printReads(g, d, partial, out);
   out.line("*m = out");
   out.line("return nil");
   out.close();
@@ -285,29 +248,7 @@ Properties excluded by visibility (accepted and discarded when decoding): ${[...
   // ApplyDefaults
   out.raw(docComment("ApplyDefaults sets absent optional properties that declare a default value, recursively."));
   out.open(`func (m *${N}) ApplyDefaults() {`);
-  for (const f of fields) {
-    if (f.literal || f.never) continue;
-    if (f.defaultJson !== undefined) {
-      out.open(`if m.${f.goName} == nil {`);
-      out.line(`m.${f.goName} = tsgo.Ptr(tsgo.MustDecode(${f.type.codec}, ${goRawString(f.defaultJson)}))`);
-      out.close();
-    }
-    if (f.type.hasDefaults()) {
-      if (f.optional) {
-        const body = new Code();
-        f.type.defaults(`(*m.${f.goName})`, body);
-        out.open(`if m.${f.goName} != nil {`).raw(body.toString()).close();
-      } else {
-        f.type.defaults(`m.${f.goName}`, out);
-      }
-    }
-  }
-  if (d.additional?.hasDefaults()) {
-    out.open(`for k, e := range m.AdditionalProperties${g.orderedRecords ? ".All()" : ""} {`);
-    d.additional.defaults("e", out);
-    out.line(g.orderedRecords ? "m.AdditionalProperties.Set(k, e)" : "m.AdditionalProperties[k] = e");
-    out.close();
-  }
+  printDefaultsMethod(g, d, "m", out);
   out.close();
   out.line();
   emitDefaultGetters(g, d, N, out);
@@ -444,19 +385,7 @@ function emitUnionCommon(g: GoModelGenerator, d: Decl, out: Code, extraVariants:
 
   out.raw(docComment("ApplyDefaults applies defaults to the held variant."));
   out.open(`func (x *${N}) ApplyDefaults() {`);
-  const withDefaults = variants.map((vr, i) => ({ vr, i })).filter(({ vr }) => vr.type.hasDefaults());
-  if (withDefaults.length) {
-    out.open("switch x.u.Kind {");
-    for (const { vr, i } of withDefaults) {
-      out.line(`case ${i + 1}:`);
-      out.line(`\tval := x.u.Value.(${vr.type.expr})`);
-      const body = new Code();
-      vr.type.defaults("val", body);
-      for (const l of body.toString().replace(/\n$/, "").split("\n")) out.line("\t" + l);
-      out.line("\tx.u.Value = val");
-    }
-    out.close();
-  }
+  printDefaultsMethod(g, d, "x", out);
   out.close();
   out.line();
   emitUnionAccessors(g, d, N, out);
@@ -488,13 +417,14 @@ function emitUnion(g: GoModelGenerator, d: Decl, out: Code): void {
   out.open(`func (x *${N}) UnmarshalJSON(data []byte) error {`);
   out.open(`return tsgo.${d.oneOf ? "DecodeOneOfUnion" : "DecodeUnion"}(data, []tsgo.UnionVariant{`);
   for (const v of variants) {
-    const kinds = v.type.kinds ? `[]tsgo.JSONKind{${v.type.kinds.join(", ")}}` : "nil";
+    const read = kindsOf(g, v.type);
+    const kinds = read ? `[]tsgo.JSONKind{${read.join(", ")}}` : "nil";
     // Declared constants identify the intended variant in error reports (never in selection).
     const consts = v.type.decl?.kind === "model" ? (v.type.decl.fields ?? []).filter((f) => f.constant !== undefined && !f.never) : [];
     const constList = consts.length ? ` Consts: []tsgo.UnionConst{${consts.map((f) => `{Property: ${goString(f.json)}, Value: ${goString(f.constant!)}}`).join(", ")}},` : "";
     let diag = "";
     if (g.diagnosticMetadata) {
-      const types = jsonTypes(v.type);
+      const types = jsonTypes(g, v.type);
       diag = ` Label: ${goString(d.labels?.[variants.indexOf(v)] ?? v.name)},${types ? ` Types: ${goStrings(types)},` : ""}`;
     }
     out.open(`{Name: ${goString(v.name)},${diag} Kinds: ${kinds},${constList} Try: func(b []byte) (func(), bool, error) {`);
@@ -522,18 +452,11 @@ function emitUnion(g: GoModelGenerator, d: Decl, out: Code): void {
   out.line();
 }
 
-function variantDeclaresProperty(t: GoType, prop: string): boolean {
-  const d = t.decl;
-  if (!d) return false;
-  if (d.kind === "model") return (d.fields ?? []).some((f) => f.json === prop);
-  if (d.kind === "poly") return true;
-  return false;
-}
-
 function emitDiscriminatedUnion(g: GoModelGenerator, d: Decl, out: Code): void {
   const N = declRef(d.id);
   const disc = d.discriminator!;
   const variants = d.variants!;
+  const { writes } = g.unions.discriminated.get(d)!;
   const base = d.fallback?.type;
   const baseVariant = d.fallback ? [{ name: d.fallback.name, type: d.fallback.type }] : [];
   out.raw(typeDoc(d, `is generated from ${origin(d)}. It holds exactly one variant.`));
@@ -572,15 +495,21 @@ function emitDiscriminatedUnion(g: GoModelGenerator, d: Decl, out: Code): void {
         out.line(`\ttsgo.WriteField(w, ${goString(disc.property)}, ${goString(v.tag)}, ${g.stringCodec})`);
         out.line(`\tw.WriteRaw(${goString(disc.envelopeProperty)}, b)`);
         out.line("\treturn w.Finish()");
-      } else if (variantDeclaresProperty(v.type, disc.property)) {
-        if (!v.type.decl?.fields?.find(f => f.json === disc.property)?.literal) {
-          out.line(`\ttag, err := tsgo.ReadDiscriminator(b, ${goString(disc.property)})`);
-          out.line(`\tif err != nil || tag != ${goString(v.tag)} {`);
-          out.line(`\t\treturn nil, fmt.Errorf("expected discriminator %s, got %q", ${goString(v.tag)}, tag)`);
-          out.line("\t}");
-        }
+      } else if (writes[i].kind === "asIs") {
+        out.line("\treturn b, nil");
+      } else if (writes[i].kind === "checked") {
+        out.line(`\ttag, err := tsgo.ReadDiscriminator(b, ${goString(disc.property)})`);
+        out.line(`\tif err != nil || tag != ${goString(v.tag)} {`);
+        out.line(`\t\treturn nil, fmt.Errorf("expected discriminator %s, got %q", ${goString(v.tag)}, tag)`);
+        out.line("\t}");
         out.line("\treturn b, nil");
       } else {
+        const w = writes[i];
+        if (w.kind === "added" && w.mayHave) {
+          out.line(`\tif err := tsgo.CheckNoProperty(b, ${goString(disc.property)}); err != nil {`);
+          out.line("\t\treturn nil, err");
+          out.line("\t}");
+        }
         out.line(g.escaping === "tsgo.EscapeDefault" ? `\treturn tsgo.InjectProperty(b, ${goString(disc.property)}, ${goString(v.tag)})` : `\treturn tsgo.InjectPropertyEscaping(b, ${goString(disc.property)}, ${goString(v.tag)}, ${g.escaping})`);
       }
     });
@@ -608,7 +537,7 @@ function emitDiscriminatedUnion(g: GoModelGenerator, d: Decl, out: Code): void {
     out.line(`case ${goString(v.tag!)}:`);
     let src = "data";
     if (disc.envelope === "object") src = "payload";
-    else if (!variantDeclaresProperty(v.type, disc.property)) {
+    else if (writes[i].kind === "added") {
       out.line(`\tstripped, err := tsgo.StripProperty(data, ${goString(disc.property)})`);
       out.line("\tif err != nil {");
       out.line("\t\treturn err");
@@ -715,7 +644,7 @@ function emitTuple(g: GoModelGenerator, d: Decl, out: Code): void {
   emitValidateMethods(N, "t", "Validate validates the elements.", checks.toString(), out);
   out.raw(docComment("ApplyDefaults applies defaults to the elements."));
   out.open(`func (t *${N}) ApplyDefaults() {`);
-  items.forEach((t, i) => t.defaults(`t.Item${i}`, out));
+  printDefaultsMethod(g, d, "t", out);
   out.close();
   out.line();
 }
@@ -746,7 +675,7 @@ function emitArray(g: GoModelGenerator, d: Decl, out: Code): void {
   emitValidateMethods(N, "a", "Validate checks the item constraints declared on the array model and validates the items.", checks.toString(), out);
   out.raw(docComment("ApplyDefaults applies defaults to the items."));
   out.open(`func (a *${N}) ApplyDefaults() {`);
-  slice.defaults("(*a)", out);
+  printDefaultsMethod(g, d, "a", out);
   out.close();
   out.line();
 }

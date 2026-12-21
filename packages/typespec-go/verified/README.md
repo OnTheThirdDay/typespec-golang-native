@@ -47,6 +47,18 @@ at every precision, the merged constraints are violated exactly where one of the
 Combined with `LowerCorrect`, a custom scalar's checks are exactly the constraints declared on
 it and on the scalars it extends.
 
+**Patterns.** `Regex.Translate` turns an ECMAScript pattern into a Go regular expression.
+
+- `TranslateCorrect`: for every string, the Go expression matches exactly when the pattern does.
+  The two languages define repetition differently: in ECMAScript, an optional iteration that
+  matches nothing fails. The proof shows that this does not change which strings match.
+- `TranslateCompiles`: the result is within the limits of Go's `regexp` package, so
+  `regexp.MustCompile` does not panic when the generated package starts.
+- `RejectedForAReason`: only patterns that use constructs Go does not have, or that exceed its
+  limits, are rejected.
+- `PatternsAreFaithful`: the theorems about validation assume that generated code tests the
+  declared patterns (`RegexFaithful`). This proves the assumption for `Translate`.
+
 **Validation of whole values.** `Validate` generates the body of every `ValidateWith` method: which
 fields, items, entries and variants it visits, under which path, and what it leaves out because
 nothing there can be violated. `Validate.ValidationCorrect` states the following. Take:
@@ -86,6 +98,119 @@ text comes before an expression with literal text around it, then a variable, th
 path. Operations with literal query values come before the same path without them.
 
 If no plan is found, the emitter reports a diagnostic.
+
+**Handlers.** `Handler.Plan` gives the steps of the HTTP handler of an operation, in order.
+`Handler.HandlerCorrect`: for every operation and every request, the steps do exactly what
+`HandlerSpec.Expected` says. In plain words:
+
+- `ProtectedFirst`: a request that is not authenticated gets that answer and nothing else. No input
+  is decoded or reported, and the application does not run.
+- `OnlyGoodRequests`: the application only gets requests that are authenticated, whose parameters
+  and body all decoded, and that met their constraints after the defaults were applied.
+- `GoodRequestsAreServed`: it gets every such request, once.
+- `OneAnswer`: every request gets exactly one answer.
+- `ResponsesAreValidated`: with `ValidateResponses`, an invalid response is not written, and the
+  items of a stream are checked.
+
+With `CollectErrors`, all inputs that do not decode are reported, in order; without it, the first.
+A JSON Lines body is read by the application, so its invalid items are reported after the
+application ran.
+
+**The JSON of models.** `Objects.GenDecl` gives the statements of `MarshalJSON` and `UnmarshalJSON`.
+
+- `DecodeCorrect`: for every JSON value, decoding gives exactly the value the JSON means
+  (`ObjectSpec.Meaning`), or fails when the type does not allow it. An absent property, null and a
+  value stay apart at every depth. Missing required properties, repeated names, properties of type
+  `never`, wrong constants, and undeclared properties of closed models are refused.
+- `RoundTrip`: a value that is written is read as the same value. `ReadBack`: whatever was decoded
+  can be written, to JSON with the same meaning.
+- `ResponseCorrect`: with `response-unset-nullable`, the only difference is that the selected unset
+  properties are read as null.
+- `NamesStayApart`: an additional property cannot take the name of a property that the type
+  declares, forbids or ignores. Encoding fails instead of writing a name twice or losing a value.
+- `PatchCorrect`: for a merge patch, the Go value of an optional property says what RFC 7396 does
+  to that member: nil leaves it, null removes it, a value replaces or patches it.
+
+Two properties with the same JSON name cannot satisfy this, so the emitter reports them.
+
+**Defaults.** `Defaults.GenMethods` gives the `ApplyDefaults` method of every declaration.
+
+- `DefaultsCorrect`: the method ends, and the result is the value with every absent property set to
+  its default, at every depth, also inside the defaults themselves (`DefaultsSpec.Filled`).
+  Everything that was set stays.
+- `MemberCorrect`: the same for a parameter, a body or a part of a request.
+- `NullStays`: a property set to null keeps it, whatever its default.
+
+A default can lack a property whose default lacks the first one again, as in
+`model A { next?: A = #{}; }`. Then no finite value is correct. `Rank` looks for an order in which
+every default only needs earlier ones. If there is none, the emitter reports a diagnostic.
+
+**Unions.** `Unions` makes three decisions.
+
+Which JSON kinds each variant is tried for (`Kinds`). `SkippedFails`: a variant that is skipped
+because of the kind of the JSON value would not have decoded it. This holds for every set of
+declarations, also when unions refer to each other. `LayeredDescends`: decoding a value tries no
+union again for the same value, so it ends. A union that is one of its own variants gets a
+diagnostic.
+
+Which variant is chosen. These theorems are about the models of `tsgo.DecodeUnion` and
+`tsgo.DecodeOneOfUnion`:
+
+- `ChooseCorrect`: the choice is the first variant that is valid and writes back the same JSON,
+  else the first valid one, else the first that decodes. If none decodes, it is an error.
+- `ChooseOneCorrect`: with `@oneOf`, a value that several variants accept is an error, and a value
+  that exactly one accepts gives that one.
+
+How the discriminator of each variant is written and read (`PlanOf`):
+
+- `RoundTrip`: what `MarshalJSON` writes has no repeated property, and `UnmarshalJSON` reads it as
+  the same variant with the same JSON.
+- `WritesEveryValue`: `MarshalJSON` fails for a variant only where `MayFail` says so, and there
+  `Validate` checks the discriminator.
+- `ReadsTagged`: an object with the discriminator value of a variant is read as that variant. The
+  variant gets every property, and gets the discriminator exactly when it declares it.
+- `FallbackDeclares` and `RoundTripFallback`: objects with other discriminator values are errors,
+  or go to the default variant, which keeps the value and writes it back.
+
+A union for which this is not possible gets a diagnostic.
+
+**URI templates.** `Uris` decides how the variables of a path are read, and which names each
+exploded query object takes. `UriSpec` states what the template means: RFC 6570 expansion
+(`Expand`), and how Go reads the path (`Reads`, `Receive`, `Bind`).
+
+- `PathCorrect`: for every template that `Uris.Plan` accepts, and all values of its variables,
+  the path the template expands to binds every variable to its value. An optional variable
+  without a value binds as absent.
+- `OneReading`: such a path has one reading, so the regular expression of the route cannot pick a
+  wrong one.
+- `PathsDiffer`: different values give different paths. A template where two choices of values
+  give the same path, such as `{x}{y}` or `{.x}{.y}`, is refused with a diagnostic.
+- `ReadBack`: reading the expansion of a value (`tsgo.ParseExpansionValue` and the split
+  functions) gives that value, for every operator, explode and shape.
+- `SegmentCorrect`: a simple route reads a variable from the right segment, also when it is named
+  like a literal of the path (`/users/{users}`).
+- `QueryCorrect` and `OneOwner`: an exploded query object reads the names it declares, a record
+  the names no other parameter reads, and no name goes to two parameters. Two parameters that
+  would read the same names are refused.
+
+The check is sufficient, not complete: some templates that have one reading are refused, because
+`Plan` cannot prove it (`test/uris.test.ts` shows that at least half of the refused random
+templates are really ambiguous, and that the templates APIs write are accepted).
+
+**Numbers.** `Scalars.Plan` chooses the Go type and codec of every numeric scalar, and of instants
+and durations written as numbers. `ScalarSpec` states the values of each TypeSpec type
+(`Domain`), and what the codecs do (`Decode`, `Writes`).
+
+- `Faithful`: every value of the type that the wire carries arrives as itself. Only TypeSpec's
+  `float`, held as a `float64`, is rounded.
+- `NoSilentChange`: whatever is decoded is the number that was sent, rounded only for floats. A
+  number outside the Go type is refused, never wrapped or truncated.
+- `WriteRead`: what Go writes reads back as the same value.
+- `WireFits`: the encoding does not narrow the wire: every number of the TypeSpec wire type is
+  carried (TypeSpec's `integer` as a wire is held as an `int64`).
+- `RangesFit` and `PlanTotal`: every numeric scalar gets a Go type that holds all its values.
+- `AgreesWithValidation`: the decoded value is the one `GoModel.Decodes` gives, so the
+  constraint proofs check the number that was sent.
 
 ### What the constraints mean
 
@@ -130,6 +255,13 @@ Writing the proofs exposed these defects in the code the verified core replaced.
 - **Limits too large for `int` on 32-bit platforms** compiled on 64-bit platforms only. The
   emitter now reports them as a diagnostic.
 
+In the patterns:
+
+- **Counts with a leading zero.** `^a{01}$` was copied to the Go code, where `{01}` is literal text,
+  so `a` was rejected and `a{01}` accepted.
+- **A package that panicked when it started.** Patterns that nest too deeply, or whose repetitions
+  expand to too large an expression, passed generation.
+
 In the routes:
 
 - **The wrong operation answered.** With `/chain/a/b/{x}`, `/chain/{y}/b/c` and
@@ -142,8 +274,57 @@ In the routes:
 - **Redirects.** `ServeMux` could redirect a request that an operation accepts to the same path
   with a trailing slash.
 
-The proofs of whole values found no wrong result. They did show calls and loops over types with
-nothing to check, which are no longer generated.
+In the URI templates:
+
+- **The wrong text was bound.** `/users/{users}` bound the literal `users` to the parameter: the
+  segment was found by name in the template text.
+- **Paths that were read wrongly.** `{x}{y}`, `{x}-{y}` and `{.x}{.y}` compiled, and a greedy
+  regular expression split the values at the wrong place. They are now refused.
+- **Values that were refused.** A scalar `{.x*}` with the value `p.q`, and a scalar with a comma
+  in a complex route, gave 400.
+- **Query objects.** An optional exploded object became present because of unrelated names
+  (`?debug=1`), two exploded objects took each other's names, and two open records both took
+  every name.
+- **Header arrays.** Items with a comma were written as they were, so the reader split them.
+
+In the numbers:
+
+- **A duration that could not be used.** The smallest duration (`-9223372036.854775808` seconds)
+  was accepted, and then `Std()` failed: negating it overflowed.
+- **Durations that changed when written.** A duration written as a float could write a number
+  that reads back as another duration. It is now refused.
+- **Times that changed.** RFC 3339 date-times and `plainTime` with more than nine fraction digits
+  were truncated; HTTP dates dropped fractions of a second; years after 9999 were written and then
+  refused when read.
+
+In the unions:
+
+- **Values that decode and then cannot be encoded.** This happened to a variant that is a
+  hierarchy with another discriminator, to a default variant without the discriminator, and to a
+  hierarchy in which only some models declare it. The first now works; the others are diagnostics.
+- **Repeated properties.** An additional property named like the discriminator was written beside
+  it (`{"kind":"a","kind":"b"}`), and so was an envelope with the same name for both properties.
+- **Unreachable variants.** Of two unions that contain each other, one was never tried for the
+  variants of the other.
+
+In the JSON of models:
+
+- **Objects that wrote a name twice.** With `model A { a: string; }` and a `B extends A` whose
+  property `b` is encoded as `a`, one value was read into both properties, and the encoded object
+  could not be decoded.
+- **Additional properties that were lost.** With `invisible-properties: ignore`, an additional
+  property with the name of an invisible one passed `Validate`, was written, and was dropped when
+  read.
+
+In the defaults:
+
+- **A server that crashed.** `model A { next?: A = #{}; }` compiled, and the first value without
+  `next` made `ApplyDefaults` call itself until the program ran out of stack.
+- **Defaults that were not applied**: those inside a model used as a parameter or as a part of a
+  multipart body.
+
+The proofs of handlers found no wrong result. The proofs of whole values found none either. They
+did show calls and loops over types with nothing to check, which are no longer generated.
 
 To check that the theorems are not weaker than they read, `tools/dafny/mutants.json` lists bugs to
 plant in the proven code: an exclusive bound checked as inclusive, a null value validated, a
@@ -158,20 +339,41 @@ still passes.
 | `GoModel.dfy` | The Go side: the Go types, one `Check` per runtime helper call, what each helper reports when run (`Reports`), UTF-8, and how values encode to and decode from JSON (`Encodes`, `Decodes`). | Yes: `Reports` must match `runtime/validate.go`; `Encodes` and `Decodes` must match `encoding/json` and the codecs. |
 | `Lower.dfy` | The generator (`Lower`) and the proofs. | No: proven. |
 | `Merge.dfy` | Merging constraints (`MergeConstraints`) and the proof. | No: proven. |
+| `RegexSpec.dfy` | ECMAScript patterns (`Ecma`, `EcmaTest`), Go regular expressions (`Go`, `GoTest`), and what Go compiles (`GoCompiles`). | Yes: specification, and model of `regexp`. |
+| `Regex.dfy` | The translation (`Translate`) and the proofs. | No: proven. |
 | `ValidateSpec.dfy` | What there is to validate in a type (`Shape`, `Decl`), the violations of a value (`DeclFindings`), and what the generated statements do (`RunMethod`). | Yes: specification, and model of the generated Go. |
 | `Validate.dfy` | The generator of `ValidateWith` bodies (`GenMethod`, `Needed`) and the proofs. | No: proven. |
 | `RouteSpec.dfy` | Templates, which paths they match, which operation must answer a request (`MustAnswer`), and `http.ServeMux`: precedence, conflicts, `HEAD`, redirects. | Yes: specification, and model of `ServeMux`. |
 | `Routes.dfy` | The route planner (`Plan`) and the proofs. | No: proven. |
+| `HandlerSpec.dfy` | What can go wrong with a request (`World`), what must happen (`Expected`), and what the Go code of each step does (`Do`). | Yes: specification, and model of the generated Go. |
+| `Handler.dfy` | The steps of a handler (`Plan`) and the proofs. | No: proven. |
+| `ObjectSpec.dfy` | What the JSON of a type means (`Meaning`), JSON Merge Patch (`Patched`), the assumptions about the codecs of scalars (`Lawful`), and what the runtime and the generated statements do (`Decode`, `Encode`). | Yes: specification, and model of the Go code. |
+| `Objects.dfy` | The generator of `MarshalJSON` and `UnmarshalJSON` bodies (`GenDecl`), the checks of names, and the proofs. | No: proven. |
+| `DefaultsSpec.dfy` | What applying defaults means (`Filled`), which values a default can decode to (`Pattern`), and what the generated statements do (`RunMethod`). | Yes: specification, and model of the generated Go. |
+| `Defaults.dfy` | The generator of `ApplyDefaults` bodies (`GenMethod`, `Needed`), the order of the defaults (`Rank`) and the proofs. | No: proven. |
+| `UnionSpec.dfy` | JSON values, which kinds a type reads, which variant must be chosen (`MustChoose`, `MustChooseOne`), how a type uses the discriminator (`Layout`, `Encoding`), and the runtime and generated functions (`DecodeUnion`, `DecodeOneOf`, `Marshal`, `Unmarshal`). | Yes: specification, and model of the Go code. |
+| `Unions.dfy` | The decisions (`Kinds`, `Layered`, `PlanOf`, `MayFail`) and the proofs. | No: proven. |
+| `UriSpec.dfy` | RFC 6570 expansion (`Expand`), how Go reads a path (`Reads`, `Receive`, `Bind`, `SegmentAt`), and which names a query parameter reads (`Owns`, `Refuses`). | Yes: specification, and model of the runtime and the regular expression. |
+| `Uris.dfy` | The plan of a path (`Plan`, `PartsOf`), the segment of a simple route (`SegmentIndex`), the names of query objects (`NamesFor`), and the proofs. | No: proven. |
+| `ScalarSpec.dfy` | The values of numeric scalars (`Domain`), and what the codecs read and write (`Decode`, `Writes`). | Yes: specification, and model of `runtime/codec.go` and `runtime/scalars.go`. |
+| `Scalars.dfy` | The Go type and codec of each number (`Plan`) and the proofs. | No: proven. |
 | `../src/verified/dafny.generated.ts` | The modules above compiled to JavaScript, with the Dafny runtime. Generated; do not edit. | Dafny's compiler. |
-| `../src/verified/constraints.ts`, `validate.ts`, `routes.ts` | Convert the emitter's values to Dafny's and back. | Yes. |
+| `../src/verified/constraints.ts`, `validate.ts`, `routes.ts`, `unions.ts`, `regex.ts`, `handler.ts`, `defaults.ts`, `objects.ts`, `uris.ts`, `scalars.ts` | Convert the emitter's values to Dafny's and back. | Yes. |
+| `../src/regex.ts` | Parses a pattern (with `@eslint-community/regexpp`), resolves `\s`, `\p{…}` and classes that use them to code points with the JavaScript engine, and prints the Go expression. | Yes. |
 | `../src/validation.ts` | Describes each declaration to `Validate` (`declShape`) and prints its statements. | Yes. |
-| `GoServerGenerator` (`../src/server.ts`) | Splits each URI template into segments for `Routes`, and prints the patterns, the dispatchers and the tests of complex templates. | Yes. |
+| `../src/objects.ts` | Describes each model to `Objects`, and prints its statements. | Yes. |
+| `../src/defaults.ts` | Describes the types and the default values to `Defaults`, and prints its statements. | Yes. |
+| `../src/unions.ts`, `emitUnion` and `emitDiscriminatedUnion` (`../src/declgen.ts`) | Describe the types of a union to `Unions`, and print its methods. | Yes. |
+| `../src/uris.ts` | Describes the variables of a path to `Uris` (their characters and shapes), and prints the regular expression and the query names. | Yes. |
+| `GoModelGenerator.stdScalar` (`../src/model.ts`) | Prints the Go type and codec of the plan of `Scalars`. | Yes. |
+| `GoServerGenerator` (`../src/server.ts`) | Splits each URI template into segments for `Routes`, and prints the patterns, the dispatchers, the tests of complex templates and the steps of each handler (`emitHandlerStep`). | Yes. |
 | `GoModelGenerator.emitConstraintChecks` and `mergeConstraints` (`../src/model.ts`) | Prints each `Check` as the helper call `GoModel` describes; maps merged bounds back to the emitter's values. | Yes. |
 
 The trusted parts are these:
 
 - the specification;
-- the models of the runtime helpers, UTF-8, JSON, the generated statements and `ServeMux`;
+- the models of the runtime helpers, UTF-8, JSON, the generated statements, unions, regular
+  expressions, `ServeMux`, the readers of paths and queries, and the codecs of numbers;
 - the glue and the printers;
 - the Dafny toolchain.
 
@@ -179,9 +381,8 @@ Each piece is small and mirrors the code it describes, so it can be checked by r
 
 ## What is not proven (yet)
 
-- **Pattern semantics.** The proofs hold for any regular-expression semantics, under the
-  hypothesis `RegexFaithful`: the RE2 translation (`src/regex.ts`) matches the UTF-8 encoding
-  of a string exactly when the declared pattern matches the string's code points.
+- **Parsing and printing patterns.** The theorems are about syntax trees. The parser, the code
+  points of `\s` and `\p{…}`, and the printed text are tested, not proven.
 - **Checks other than declared constraints.** Where they run is proven; what they check is not.
   These are literal and enum values, finite floats, `safeint`, `decimal128`, URLs, the
   discriminator of a union value, and the application's own checks (`validation-hooks`).
@@ -189,9 +390,28 @@ Each piece is small and mirrors the code it describes, so it can be checked by r
   redirects. When no operation accepts a request, the response can be a 404, a 405 or a redirect.
 - **Complex templates.** The route theorem takes as given that the test of a template such as
   `/files/{name}.json` only accepts paths that match its `ServeMux` pattern (`Consistent`).
-- **Everything else the emitter generates**: decoding, encoding, choosing a union variant,
-  defaults, and the order of the steps in a handler. Collecting the constraints from the
-  decorators is also outside the proofs, because it reads TypeSpec's own APIs.
+- **Trying a variant.** The union theorems take the outcome of each variant as given: whether it
+  decodes, is valid, and writes back the same JSON. They also take as given the JSON kinds that
+  each codec reads, and how a model writes its properties.
+- **What a handler step does.** The order of the steps is proven; that a step decodes its parameter
+  correctly is not. Middlewares and the authentication hook are application code: a middleware can
+  change a request after it was validated.
+- **What a default value decodes to.** The proofs take as given that its JSON decodes to the value
+  `Pattern` describes.
+- **The codecs of scalars, enums and unions inside models.** The theorems about the JSON of models
+  take as given that such a codec reads back what it wrote, and writes null only for null
+  (`Lawful`; `LawsHold` shows that these assumptions do not contradict each other). A union without
+  a discriminator can read a value as an earlier variant, so it is outside `RoundTrip`.
+- **Requests that `ServeMux` changes.** It redirects paths with empty, `.` or `..` segments
+  before any route reads them, so values that expand to such segments are outside `PathCorrect`.
+- **Headers, cookies and forms.** Path and query parameters are proven; the readers of the other
+  parameters are tested.
+- **Dates and times as text.** RFC 3339, HTTP dates, `plainDate`, `plainTime` and ISO 8601
+  durations are tested, not proven. The width of a float duration only limits which durations
+  can be written: every duration Go writes reads back exactly.
+- **Everything else the emitter generates**: XML, forms, and the codecs of single
+  values that are not numbers. Collecting the
+  constraints from the decorators is also outside the proofs, because it reads TypeSpec's own APIs.
 - **Values with no JSON form.** The theorem is about the JSON a value encodes to.
   - A float that is NaN or infinite has no JSON encoding (`json.Marshal` fails), so it is outside
     the theorem.
@@ -217,6 +437,25 @@ sits outside them:
   random values with `ValidateSpec.DeclFindings`: the paths and their order.
 - `test/routes.test.ts` compares `RouteSpec` with the real `ServeMux`: every small pattern against
   every small path, every pair of patterns for conflicts, and random plans with every request.
+- `test/regex.test.ts` runs thousands of patterns on every short string with three engines: the
+  JavaScript engine, `RegexSpec.EcmaTest`, and Go's `regexp` with the printed translation.
+- `test/handler.test.ts` sends requests to generated handlers for every combination of outcomes
+  (authentication, each input, the constraints, the reply, the server options), and compares what
+  happens with `HandlerSpec.Expected`.
+- `test/objects.test.ts` decodes random JSON with random models, also JSON with missing, repeated,
+  null, undeclared and mistyped members, and compares what Go accepts and writes back with
+  `ObjectSpec`. It checks `Patched` against the examples of RFC 7396.
+- `test/defaults.test.ts` runs generated `ApplyDefaults` methods of random declarations on random
+  values and compares the results with `DefaultsSpec.RunMethod`.
+- `test/unions.test.ts` compares `UnionSpec` with Go: `tsgo.DecodeUnion` and
+  `tsgo.DecodeOneOfUnion` for every sequence of up to five outcomes, and generated `UnmarshalJSON`
+  and `MarshalJSON` methods for a variant of every layout.
+- `test/uris.test.ts` compares `UriSpec.Expand` with the examples of RFC 6570, sends the
+  expansions of random templates to generated servers and compares the bound values with the
+  model, compares thousands of raw reads with `Receive`, and checks the owners of query names.
+- `test/scalars.test.ts` decodes boundary and random numbers with the Go code generated for every
+  numeric scalar and encoding, and compares what Go holds and writes with `ScalarSpec`, in exact
+  rational arithmetic.
 - The emitter tests check the printers and everything not yet verified.
 
 ## Working on it
@@ -241,5 +480,6 @@ count: state the broken step as its own lemma, so that it fails.
 
 If you change a runtime helper in `runtime/validate.go`, or how the emitter prints a check,
 update `GoModel.Reports` and `runtime/gomodel_test.go` to match. If you change how the statements
-of `ValidateWith` are printed, update `ValidateSpec.RunMethod`. These are where the proofs meet
+of `ValidateWith` are printed, update `ValidateSpec.RunMethod`. If you change `tsgo.DecodeUnion`, `tsgo.DecodeOneOfUnion`, or the
+methods of discriminated unions, update `UnionSpec`. These are where the proofs meet
 the Go code.

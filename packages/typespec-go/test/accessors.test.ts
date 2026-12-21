@@ -80,12 +80,9 @@ describe("accessor options", () => {
     expect([...a.matchAll(/^func \((?:m|x) (\w+)\) (Get\w*)\(/gm)].map((x) => `${x[1]}.${x[2]}`)).toEqual(["A.GetSize", "B.GetSize", "U.GetName", "U.GetSize"]);
   });
 
-  it("give a union that contains itself no accessors", async () => {
-    const m = await models("namespace N; model A { name: string; } union U { a: A, u: U[] } union V { a: A, w: W } union W { b: A, v: V } model Box { u: U; v: V; }", "acc-self", { "union-accessors": true });
-    expect(m).toMatch(/^type V struct \{$/m);
-    expect(m).toMatch(/^func \(x V\) AsW\(\) \(W, bool\) \{$/m);
-    expect(m).not.toMatch(/^func \(x [VW]\) Get/m);
-    // U's second variant is an array, not an object: no shared properties either.
+  it("give a union that holds arrays of itself no accessors", async () => {
+    const m = await models("namespace N; model A { name: string; } union U { a: A, u: U[] } model Box { u: U; }", "acc-self", { "union-accessors": true });
+    expect(m).toMatch(/^type U struct \{$/m);
     expect(m).not.toMatch(/^func \(x U\) Get/m);
   });
 });

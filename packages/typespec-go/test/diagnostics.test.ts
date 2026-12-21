@@ -20,6 +20,9 @@ const INT64_CASES = [
 ];
 
 const cases: { name: string; code: string; diag: string; message?: RegExp; options?: Record<string, unknown> }[] = [
+  { name: "same-json-name", diag: "unsupported-type", message: /'a' and 'b' have the same JSON name 'a'/, code: `${H}model A { a: string; } model B extends A { @encodedName("application/json", "a") b: string; }` },
+  { name: "default-of-itself", diag: "invalid-default", message: /'next'.*never ends/, code: `${H}model A { next?: A = #{}; }` },
+  { name: "defaults-in-a-circle", diag: "invalid-default", message: /never ends/, code: `${H}model A { b?: B = #{}; } model B { list?: A[] = #[#{}]; }` },
   { name: "re2-lookahead", diag: "unsupported-pattern", message: /lookaround/, code: `${H}model M { @pattern("^(?=a)") a: string; }` },
   { name: "re2-backreference", diag: "unsupported-pattern", message: /backreferences/, code: `${H}model M { @pattern("(a)\\\\1") a: string; }` },
   { name: "pattern-identity-escape", diag: "unsupported-pattern", message: /identity escape/, code: `${H}model M { @pattern("\\\\a") a: string; }` },
@@ -42,6 +45,12 @@ const cases: { name: string; code: string; diag: string; message?: RegExp; optio
   { name: "datetime-encoding-type", diag: "unsupported-encoding", code: `${H}model M { @encode(DateTimeKnownEncoding.unixTimestamp, int8) t: utcDateTime; }` },
   { name: "union-param-variant", diag: "unsupported-http", message: /union variant StringArrayArray has no text representation/, code: `${H}@service namespace S; op f(@query q: string | string[][]): void;` },
   // A type the model generator rejects inside an operation is diagnosed (it used to escape as an exception).
+  // Unions that could not round-trip.
+  { name: "union-of-itself", diag: "unsupported-type", message: /the union is one of its own variants/, code: `${H}union A { s: string, b: B } union B { n: int32, a: A | null } model M { a: A; }` },
+  { name: "union-same-names", diag: "unsupported-type", message: /both named "v"/, code: `${H}model Cat { n: int32; } @discriminated(#{ envelope: "object", discriminatorPropertyName: "v", envelopePropertyName: "v" }) union Pet { cat: Cat } model M { p: Pet; }` },
+  { name: "union-array-without-envelope", diag: "unsupported-type", message: /variant "l" is not a JSON object/, code: `${H}model L is string[]; @discriminated(#{ envelope: "none" }) union Pet { l: L } model M { p: Pet; }` },
+  { name: "union-some-declare", diag: "unsupported-type", message: /only some of the models of variant "shape" declare the discriminator "kind"/, code: `${H}@discriminator("sub") model Shape { sub: string; } model Round extends Shape { sub: "round"; kind: "shape"; } @discriminated(#{ envelope: "none" }) union Item { shape: Shape } model M { i: Item; }` },
+  { name: "union-default-without-tag", diag: "unsupported-type", message: /its default variant must declare the discriminator "kind"/, code: `${H}model Cat { kind: "cat"; } model Other { x: int32; } @discriminated(#{ envelope: "none" }) union Pet { cat: Cat, Other } model M { p: Pet; }` },
   { name: "unsupported-body-type", diag: "unsupported-type", message: /custom scalars must extend a standard scalar/, code: `${H}@service namespace S; scalar Raw; @get op f(): Raw;` },
   { name: "query-encoding-with-explode", diag: "unsupported-http", message: /explode/, code: `${H}@service namespace S; op f(@query(#{explode: true}) @encode(ArrayEncoding.pipeDelimited) q: string[]): void;` },
   { name: "record-header", diag: "unsupported-http", message: /record/, code: `${H}@service namespace S; op f(@header h: Record<string>): void;` },

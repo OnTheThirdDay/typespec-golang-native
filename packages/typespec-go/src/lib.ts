@@ -164,6 +164,10 @@ export const $lib = createTypeSpecLibrary({
       severity: "error",
       messages: { default: paramMessage`HTTP feature not supported by the Go strict server: ${"reason"}` },
     },
+    "ambiguous-expansion": {
+      severity: "warning",
+      messages: { default: paramMessage`Path parameter '${"name"}': its expansion separates the items with '${"separator"}' and does not escape that character in an item, so an item that contains it is read as several.` },
+    },
     "unsupported-pattern": {
       severity: "error",
       messages: {

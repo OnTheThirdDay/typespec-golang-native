@@ -23,7 +23,11 @@ import {
 import { defaultJSON } from "./values.js";
 import { emitValidateMethods } from "./declgen.js";
 import { UNCHECKED, constrained, openCheck, printMember, printStmts } from "./validation.js";
+import { type HandlerParam, type HandlerStep, planHandler } from "./verified/handler.js";
 import { type PatternSegment, patternOf, planRoutes, type TemplateSegment } from "./verified/routes.js";
+import { printMemberDefaults, printValueDefaults } from "./defaults.js";
+import { type PathElem, type QueryReader, blends, fillsSegments, namesFor, pathParts, planPath, segmentIndex, sharedNames, type UriOp } from "./verified/uris.js";
+import { isRecord, printNames, printPath, shapeOf, textChars } from "./uris.js";
 import { Code, docComment, goRawString, goString } from "./gowriter.js";
 import { createDiagnostic } from "./lib.js";
 import { type Constraints, type Decl, type Field, type GoModelGenerator, type GoType, arrayType, hasConstraints, isClosedModel, safeName } from "./model.js";
@@ -65,14 +69,10 @@ interface ParamField {
   optional: boolean;
   isArray: boolean;
   elem?: GoType;
-  style?: string;
   explode: boolean;
-  allowReserved?: boolean;
   arrayEncoding?: string;
-  segment?: number;
-  rest?: boolean;
-  /** Complex routes: the RFC 6570 expansion capturing this parameter. */
-  expansion?: { op: string; explode: boolean; group: number };
+  /** Path parameters: the RFC 6570 expansion that holds the value. */
+  expansion?: Expansion;
   /** Records (map), models and unions of scalars and arrays in parameters. */
   shape: "value" | "array" | "record" | "model" | "union";
   constraints: Constraints;
@@ -119,6 +119,13 @@ interface ResponseVariant {
   fixedContentType?: string;
 }
 
+/** Where a path variable is read from: a group of the route's expression, or a path segment. */
+interface Expansion {
+  op: UriOp;
+  explode: boolean;
+  from: { group: number } | { segment: number; rest: boolean };
+}
+
 interface RouteInfo {
   /** Segments of the path, as the verified route planner sees them. */
   template: TemplateSegment[];
@@ -128,8 +135,10 @@ interface RouteInfo {
   complex: boolean;
   /** RE2 regular expression matching the escaped request path. */
   regex: string;
+  /** The paths of the route; equal for operations that share it (@sharedRoute). */
+  shape: string;
   /** Path variables: name → expansion. */
-  expansions: Map<string, { op: string; explode: boolean; group: number }>;
+  expansions: Map<string, Expansion>;
   /** Literal query parameters written in the route (`?fixed=true`). */
   literalQuery: [string, string][];
 }
@@ -149,6 +158,10 @@ interface OpModel {
   /** Literal Accept header (content negotiation between @sharedRoute operations). */
   acceptLiteral?: string;
   params: ParamField[];
+  /** What each query parameter reads, in the order of params. */
+  queryReaders: QueryReader[];
+  /** Names of the query used by the route or its authentication. */
+  queryLiterals: string[];
   body?: BodyInfo;
   variants: ResponseVariant[];
   security: string;
@@ -232,6 +245,11 @@ export class GoServerGenerator {
       id,
       route,
       params: [],
+      queryReaders: [],
+      queryLiterals: [
+        ...route.literalQuery.map(([k]) => k),
+        ...auth.options.flatMap((opt) => opt.all).flatMap(({ auth: a }) => (a.type === "apiKey" && a.in === "query" ? [a.name] : [])),
+      ],
       variants: [],
       security: this.security(auth),
       doc: getDoc(this.program, o),
@@ -244,6 +262,10 @@ export class GoServerGenerator {
         continue;
       }
       model.params.push(this.param(op, p, model, vis, usedFields));
+    }
+    model.queryReaders = model.params.filter((p) => p.location === "query").map((p) => this.queryReader(p));
+    if (sharedNames(model.queryReaders)) {
+      this.unsupported(o, "two query parameters read the same names: an exploded object reads its properties, and with additional properties also every name that no other parameter declares");
     }
     // `@body body: void` declares that there is no body.
     if (op.parameters.body && !isVoidType(op.parameters.body.type)) model.body = this.body(op.parameters.body, vis, `${goName}RequestBody`, o, "request");
@@ -296,7 +318,7 @@ export class GoServerGenerator {
       const [k, v = ""] = lit.split("=");
       literalQuery.push([decodeURIComponent(k), decodeURIComponent(v)]);
     }
-    type Tok = { lit: string } | { op: string; name: string; explode: boolean; namedMatrix: boolean; prefix: boolean };
+    type Tok = { lit: string } | { op: UriOp; name: string; explode: boolean; prefix: boolean };
     const tokens: Tok[] = [];
     let last = 0;
     for (const m of path.matchAll(/\{([+#./;?&]?)([^}]*)\}/g)) {
@@ -313,23 +335,20 @@ export class GoServerGenerator {
           const max = Math.min(...limits.filter((x): x is number => x !== undefined));
           if (max > Number(prefix[1])) this.unsupported(op.operation, `URI template prefix modifier in ${m[0]} loses the suffix; constrain @maxLength to the prefix length`);
         }
-        const namedMatrix = vars.length > 1 && m[1] === ";" && !(variable.endsWith("*") && param?.type.kind === "Model" && !isArrayModelType(param.type));
-        if (vars.length > 1 && !namedMatrix && (param?.optional || param?.type.kind === "Model" || m[1] === "+" || m[1] === ".")) {
-          this.unsupported(op.operation, `URI expression ${m[0]} cannot uniquely separate optional, composite or unescaped values`);
+        // {x,y} without x is written as {y}: the comma is missing too.
+        if (vars.length > 1 && param?.optional && (m[1] === "" || m[1] === "+")) {
+          this.unsupported(op.operation, `URI expression ${m[0]} cannot uniquely separate optional values`);
         }
-        if (i && m[1] === "") tokens.push({ lit: "," });
-        tokens.push({ op: m[1], name, explode: variable.endsWith("*"), namedMatrix, prefix: !!prefix });
+        if (i && (m[1] === "" || m[1] === "+")) tokens.push({ lit: "," });
+        tokens.push({ op: m[1] as UriOp, name, explode: variable.endsWith("*"), prefix: !!prefix });
       }
       last = m.index! + m[0].length;
     }
     if (last < path.length) tokens.push({ lit: path.slice(last) });
 
     const optional = (name: string) => op.parameters.parameters.some((p) => p.type === "path" && p.name === name && p.param.optional);
-    const pathShape = (name: string) => {
-      const p = op.parameters.parameters.find((x) => x.type === "path" && x.name === name);
-      const t = p?.param.type;
-      return t && t.kind === "Model" && !isArrayModelType(t) ? "object" : "other";
-    };
+    const pathParam = (name: string) => op.parameters.parameters.find((x) => x.type === "path" && x.name === name)?.param;
+    const pathShape = (name: string) => shapeOf(pathParam(name)?.type);
     const isWholeSegment = (i: number) => {
       const prev = tokens[i - 1];
       const next = tokens[i + 1];
@@ -352,55 +371,37 @@ export class GoServerGenerator {
       }
       const toks = exprs.map((i) => tokens[i] as Exclude<Tok, { lit: string }>);
       const [t] = toks;
-      if (toks.length === 1 && !t.prefix && !optional(t.name) && pathShape(t.name) !== "object" && isWholeSegment(exprs[0])) {
+      if (toks.length === 1 && !t.prefix && !optional(t.name) && pathShape(t.name) !== "fields" && isWholeSegment(exprs[0])) {
         if (t.op === "") return { kind: "variable" };
         if (t.op === "+" && exprs[0] === tokens.length - 1) return { kind: "rest" };
       }
       return { kind: "mixed", literals: text.length, spans: toks.some((x) => x.op === "/" || x.op === "+") };
     });
-    const complex = template.some((x) => x.kind === "mixed");
 
-    // Regex over the escaped path; literal text is compared escaped.
-    let regex = "^";
-    let group = 0;
-    const expansions = new Map<string, { op: string; explode: boolean; group: number }>();
-    for (const [index, t] of tokens.entries()) {
-      if ("lit" in t) {
-        regex += escapeRe(escapePathText(t.lit));
-        continue;
-      }
-      const opt = optional(t.name);
-      const next = tokens[index + 1];
-      const body = next && "lit" in next && next.lit === "," ? "[^,/?#]" :
-        t.op === ";" && next && "op" in next && next.op === ";" ? "[^;/?#]" : t.op === "+" ? "[^?#]" : "[^/?#]";
-      let g: string;
-      switch (t.op) {
-        case ";":
-          if (t.namedMatrix) {
-            const field = `;${escapeRe(t.name)}(?:=[^;/?#]*)?`;
-            g = `((?:${field})${t.explode ? (opt ? "*" : "+") : (opt ? "?" : "")})`;
-          } else {
-            g = `((?:;${body}*)${opt ? "?" : ""})`;
-          }
-          break;
-        case "":
-        case "+":
-          g = `(${body}${opt ? "*" : "+"})`;
-          break;
-        case "/":
-          g = t.explode ? `((?:/${body}*)${opt ? "*" : "+"})` : `((?:/${body}*)${opt ? "?" : ""})`;
-          break;
-        default: {
-          const pre = t.op === "." ? "\\." : ";";
-          g = `((?:${pre}${body}*)${opt ? "?" : ""})`;
-        }
-      }
-      regex += g;
-      expansions.set(t.name, { op: t.op, explode: t.explode, group: ++group });
+    const elems = tokens.map((t): PathElem => {
+      if ("lit" in t) return { lit: escapePathText(t.lit) };
+      const param = pathParam(t.name);
+      return { op: t.op, name: t.name, explode: t.explode, optional: !!param?.optional, shape: pathShape(t.name), chars: param && textChars(this.program, param) };
+    });
+    const variables = elems.flatMap((e, k) => ("lit" in e ? [] : [{ ...e, k }]));
+    const complex = template.some((x) => x.kind === "mixed") || !variables.every((v) => fillsSegments(elems, v.k));
+    const parts = planPath(elems);
+    if (!parts) {
+      this.unsupported(op.operation, `the variables of the path ${path} cannot be told apart: different values have the same path. Separate them with a character that their values cannot contain, such as '/'`);
     }
-    regex += "$";
+    const expansions = new Map(variables.map((v, i): [string, Expansion] => {
+      const param = pathParam(v.name);
+      if (param && blends(v)) {
+        if (v.shape === "fields" && !isRecord(param.type)) {
+          this.unsupported(param, `model path parameter '${v.name}': reserved or exploded label expansion does not uniquely delimit fields`);
+        }
+        this.program.reportDiagnostic(createDiagnostic({ code: "ambiguous-expansion", target: param, format: { name: v.name, separator: v.explode && v.op === "." ? "." : "," } }));
+      }
+      const from = complex ? { group: i + 1 } : { segment: segmentIndex(elems, v.k), rest: v.op === "+" };
+      return [v.name, { op: v.op, explode: v.explode, from }];
+    }));
 
-    return { template, mux: this.muxPath(patternOf(template)), complex, regex, expansions, literalQuery };
+    return { template, mux: this.muxPath(patternOf(template)), complex, regex: printPath(parts), shape: printPath(pathParts(elems)), expansions, literalQuery };
   }
 
   private security(auth: { options: readonly { all: readonly HttpAuthRef[] }[] }): string {
@@ -417,6 +418,18 @@ export class GoServerGenerator {
       return `{${schemes.join(", ")}}`;
     });
     return `[]tsgo.SecurityRequirement{${reqs.join(", ")}}`;
+  }
+
+  private queryReader(p: ParamField): QueryReader {
+    if (!p.explode || (p.shape !== "record" && p.shape !== "model")) return { name: p.wire };
+    if (p.shape === "record") return { fields: [], rest: "kept" };
+    const d = p.type.decl!;
+    const fields = [...(d.fields ?? []).map((f) => f.prop), ...(d.ignored ?? [])].map((x) => resolveEncodedName(this.program, x, "application/json"));
+    return { fields, rest: d.additional ? "kept" : this.isClosed(d) ? "refused" : "ignored" };
+  }
+
+  private isClosed(d: Decl): boolean {
+    return !!d.closed || (!d.additional && this.g.unknownPolicy === "tsgo.RejectUnknown");
   }
 
   private param(op: HttpOperation, p: HttpOperationParameter, model: OpModel, vis: number, used: Set<string>): ParamField {
@@ -465,23 +478,9 @@ export class GoServerGenerator {
       constraints: this.g.constraintsOf(prop),
     };
     if (p.type === "path") {
-      f.style = (p as any).style as string;
-      f.allowReserved = (p as any).allowReserved;
-      const exp = model.route.expansions.get(p.name);
-      if (!exp) this.unsupported(prop, `path parameter '${p.name}' does not appear in the route template`);
-      if (shape === "model" && (exp.op === "+" || (exp.op === "." && exp.explode))) {
-        this.unsupported(prop, `model path parameter '${p.name}': reserved or exploded label expansion does not uniquely delimit fields`);
-      }
-      if (model.route.complex) {
-        if (shape === "union") this.unsupported(prop, `union path parameter '${p.name}' needs a simple path segment`);
-        f.expansion = exp;
-      } else {
-        if (shape !== "value" && shape !== "array" && shape !== "union") this.unsupported(prop, `${shape} path parameter '${p.name}' needs a template expansion`);
-        const tplSegs = model.op.uriTemplate.replace(/\{[?&][^}]*\}.*$/, "").split("/").slice(1);
-        const idx = tplSegs.findIndex((x) => x.replace(/^\{\+?/, "").replace(/\*?\}$/, "") === p.name);
-        f.segment = idx;
-        f.rest = tplSegs[idx]?.startsWith("{+");
-      }
+      f.expansion = model.route.expansions.get(p.name);
+      if (!f.expansion) this.unsupported(prop, `path parameter '${p.name}' does not appear in the route template`);
+      if (shape === "union" && model.route.complex) this.unsupported(prop, `union path parameter '${p.name}' needs a simple path segment`);
     }
     if (p.type === "query" && isArray) {
       const enc = getEncode(this.program, prop);
@@ -508,7 +507,7 @@ export class GoServerGenerator {
     const optional = !!(b.property?.optional);
     if (b.bodyKind === "file") {
       const media = new Map(contentTypes.map((c) => [c, "file" as BodyMedia]));
-      return { type: { expr: "tsgo.File", codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false }, optional, contentTypes, media };
+      return { type: { expr: "tsgo.File", codec: "", cat: "other", shape: () => UNCHECKED }, optional, contentTypes, media };
     }
     if (b.bodyKind === "multipart") {
       const closedParts = (b.type.kind === "Model" && isClosedModel(b.type)) || this.g.unknownPolicy === "tsgo.RejectUnknown";
@@ -528,7 +527,7 @@ export class GoServerGenerator {
         let type: GoType;
         if (part.body.bodyKind === "file") {
           kind = "file";
-          type = { expr: "tsgo.File", codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false };
+          type = { expr: "tsgo.File", codec: "", cat: "other", shape: () => UNCHECKED };
         } else {
           const t = this.payloadType(part.body.type, vis);
           type = this.g.typeRef(t, { vis, hint: anonName + goName, site });
@@ -541,14 +540,14 @@ export class GoServerGenerator {
         }
         parts.push({ name: part.name, goName, type, kind, optional: part.optional, multi: part.multi, contentTypes: [...part.body.contentTypes] });
       }
-      return { type: { expr: anonName, codec: "", cat: "other", shape: () => openCheck((val, v, out) => void out.line(`${val}.ValidateWith(${v})`)), hasDefaults: () => false, defaults() {} }, optional, contentTypes, media: new Map([["multipart/form-data", "multipart"]]), multipart: parts, multipartDecl: anonName, closedParts };
+      return { type: { expr: anonName, codec: "", cat: "other", shape: () => openCheck((val, v, out) => void out.line(`${val}.ValidateWith(${v})`)) }, optional, contentTypes, media: new Map([["multipart/form-data", "multipart"]]), multipart: parts, multipartDecl: anonName, closedParts };
     }
     const streamElem = dir === "request" && b.property?.model ? this.g.sse?.streamOf(b.property.model) : undefined;
     if (streamElem) {
       if (!contentTypes.every(isJsonLines)) this.unsupported(site, `request stream media type ${contentTypes.join(", ")} is not supported (JSON Lines is)`);
       const elem = this.g.typeRef(streamElem, { vis, hint: anonName + "Item", site });
       return {
-        type: { expr: `iter.Seq2[${elem.expr}, error]`, codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false },
+        type: { expr: `iter.Seq2[${elem.expr}, error]`, codec: "", cat: "other", shape: () => UNCHECKED },
         optional,
         contentTypes,
         media: new Map(contentTypes.map((x) => [x, "jsonl" as BodyMedia])),
@@ -625,7 +624,7 @@ export class GoServerGenerator {
         if (!c.body.contentTypes.every(isJsonLines)) this.unsupported(model.op.operation, `stream media type ${c.body.contentTypes.join(", ")} is not supported (text/event-stream and JSON Lines are)`);
         const elem = this.g.typeRef(events, { vis: Visibility.Read, hint: `${model.goName}${tag}Item`, site: model.op.operation });
         body = {
-          type: { expr: `iter.Seq[${elem.expr}]`, codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false },
+          type: { expr: `iter.Seq[${elem.expr}]`, codec: "", cat: "other", shape: () => UNCHECKED },
           optional: false,
           contentTypes: [...c.body.contentTypes],
           media: new Map(c.body.contentTypes.map((x) => [x, "jsonl" as BodyMedia])),
@@ -636,7 +635,7 @@ export class GoServerGenerator {
         if (!stream) throw new Unsupported();
         const elem = stream.elem.expr;
         body = {
-          type: { expr: `iter.Seq[tsgo.SSE[${elem}]]`, codec: "", cat: "other", shape: () => UNCHECKED, defaults() {}, hasDefaults: () => false },
+          type: { expr: `iter.Seq[tsgo.SSE[${elem}]]`, codec: "", cat: "other", shape: () => UNCHECKED },
           optional: false,
           contentTypes: ["text/event-stream"],
           media: new Map([["text/event-stream", "sse"]]),
@@ -694,7 +693,7 @@ export class GoServerGenerator {
 
   /** The other operations of the same method and route template (@sharedRoute). */
   private siblings(o: OpModel): OpModel[] {
-    return this.ops.filter((x) => x !== o && x.op.verb === o.op.verb && x.route.regex === o.route.regex);
+    return this.ops.filter((x) => x !== o && x.op.verb === o.op.verb && x.route.shape === o.route.shape);
   }
 
   private plan?: RouteGroup[];
@@ -857,18 +856,14 @@ export class GoServerGenerator {
 
     out.raw(docComment("ApplyDefaults applies parameter and body defaults."));
     out.open(`func (r *${N}) ApplyDefaults() {`);
-    for (const p of o.params) {
-      if (p.defaultJson !== undefined && p.optional) {
-        out.open(`if r.${p.goName} == nil {`).line(`r.${p.goName} = tsgo.Ptr(tsgo.MustDecode(${p.type.codec}, ${goRawString(p.defaultJson)}))`).close();
-      }
-    }
-    if (o.body && !o.body.multipart && o.body.type.hasDefaults()) {
-      if (o.body.optional) {
-        const b = new Code();
-        o.body.type.defaults("(*r.Body)", b);
-        out.open("if r.Body != nil {").raw(b.toString()).close();
-      } else o.body.type.defaults("r.Body", out);
-    }
+    for (const p of o.params) printMemberDefaults(this.g, p, `r.${p.goName}`, out);
+    if (o.body?.multipart) {
+      const b = new Code();
+      for (const p of o.body.multipart) printMemberDefaults(this.g, { type: p.multi ? arrayType(p.type) : p.type, optional: p.optional && !p.multi }, `r.Body.${p.goName}`, b);
+      const text = b.toString().trim() && b.toString();
+      if (text && o.body.optional) out.open("if r.Body != nil {").raw(text).close();
+      else if (text) out.raw(text);
+    } else if (o.body) printMemberDefaults(this.g, o.body, "r.Body", out);
     out.close();
     out.line();
   }
@@ -1265,76 +1260,121 @@ export class GoServerGenerator {
     for (const o of this.ops) this.emitOpHandler(o, out);
   }
 
+  /** Prints the handler of an operation: the proven steps of verified/Handler.dfy, in order. */
   private emitOpHandler(o: OpModel, out: Code): void {
-    const R = `${o.goName}RequestObject`;
+    const params = o.params.map((p): HandlerParam => (p.location === "path" && o.route.complex ? "expansion" : p.location === "query" ? "query" : p.contentType && o.body ? "contentType" : "simple"));
+    const steps = planHandler({ params, body: !o.body ? "none" : o.body.jsonl ? "stream" : "whole", streamsResponse: o.variants.some((v) => v.body?.sse || v.body?.jsonl) });
     out.open(`func (h *strictHandler) handle${o.goName}(w http.ResponseWriter, r *http.Request) {`);
     out.line(`op := operation${o.goName}()`);
-    out.line("ctx, ok := h.authenticate(w, r, op)");
-    out.open("if !ok {").line("return").close();
-    out.line("tsgo.LimitBody(w, r, h.opts.MaxRequestBodyBytes)");
-    out.line(`var request ${R}`);
+    out.line(`var request ${o.goName}RequestObject`);
     // ServerOptions.CollectErrors: every parameter and the body are decoded, then the values
     // that decoded are validated; otherwise the first failure is reported.
     out.line("var failures tsgo.RequestFailures");
-    if (o.params.some((p) => p.location === "path" && p.expansion)) {
-      out.line(`m := route${o.goName}.FindStringSubmatch(r.URL.EscapedPath())`);
-      out.open("if m == nil {").line("http.NotFound(w, r)").line("return").close();
-    }
-    if (o.params.some((p) => p.location === "path" && !p.expansion)) out.line("segs := tsgo.RawPathSegments(r)");
-    if (o.params.some(p => p.location === "query")) {
-      out.line("q, queryErr := url.ParseQuery(r.URL.RawQuery)");
-      out.open("if queryErr != nil {");
-      out.line('err := tsgo.ParamError("query", "", tsgo.FormatError("URL query", queryErr))');
-      out.open('if failures.Stop(err, "query:", h.opts.CollectErrors) {').line("h.opts.RequestErrorHandler(w, r, err)").line("return").close();
-      out.close().line("_ = q");
-    }
-    let negotiated = "";
-    if (o.body) {
-      out.line(`ct, contentErr := tsgo.RequestContentType(r, []string{${o.body.contentTypes.map(goString).join(", ")}}, ${!!(o.body.optional || o.body.metadataOnly)})`);
-      negotiated = "ct";
-      out.open('if contentErr != nil && failures.Stop(contentErr, "body", h.opts.CollectErrors) {').line("h.opts.RequestErrorHandler(w, r, contentErr)").line("return").close();
-      out.line("_ = ct");
-    }
-    for (const p of o.params) {
-      const guard = p.location === "query" ? "queryErr" : p.contentType && o.body ? "contentErr" : undefined;
-      if (guard) out.open(`if ${guard} != nil {`).line(`failures.Skip(${goString(p.location + ":" + p.wire)})`).mid("} else {");
-      this.emitParamBinding(o, p, negotiated, out);
-      if (guard) out.close();
-    }
-    if (o.body) {
-      // The JSONL cursor is lazy. A recorded transport failure returns before it can be consumed.
-      if (!o.body.jsonl) out.open("if contentErr == nil {");
-      this.emitBodyDecoding(o, out);
-      if (!o.body.jsonl) out.close();
-    }
-    out.line("request.ApplyDefaults()");
-    out.open("if failures.Failed() {").line("h.opts.RequestErrorHandler(w, r, failures.Err(request.ValidateWith))").line("return").close();
-    out.open("if err := request.Validate(); err != nil {").line(`h.opts.RequestErrorHandler(w, r, ${this.g.diagnosticMetadata ? "failures.ValidationError(err)" : "tsgo.ValidationRequestError(err)"})`).line("return").close();
-    out.open("handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {");
-    out.line(`return h.ssi.${o.goName}(ctx, request.(${R}))`);
-    out.close();
-    out.open("for i := len(h.opts.Middlewares) - 1; i >= 0; i-- {").line("handler = h.opts.Middlewares[i](handler, op)").close();
-    out.line("response, err := handler(ctx, w, r, request)");
-    if (o.body?.jsonl) out.open("if inputErr := finishRequest(); inputErr != nil {").line("h.opts.RequestErrorHandler(w, r, inputErr)").line("return").close();
-    out.open("if err != nil {").line("h.opts.ResponseErrorHandler(w, r, err)").line("return").close();
-    out.line(`res, ok := response.(${o.goName}ResponseObject)`);
-    out.open("if !ok || tsgo.NilResponse(res) {").line(`h.opts.ResponseErrorHandler(w, r, fmt.Errorf("${o.goName}: unexpected response %T", response))`).line("return").close();
-    out.open("if h.opts.ValidateResponses {");
-    out.open(`if err := res.validate${o.goName}Response(); err != nil {`).line(`h.opts.ResponseErrorHandler(w, r, fmt.Errorf("${o.goName}: invalid response: %w", err))`).line("return").close();
-    out.close();
-    if (o.variants.some((v) => v.body?.sse || v.body?.jsonl)) {
-      out.line("if s, ok := res.(interface {");
-      out.line("	visitStream(w http.ResponseWriter, r *http.Request, validate bool) error");
-      out.open("}); ok {");
-      out.open("if err := s.visitStream(w, r, h.opts.ValidateResponses); err != nil {");
-      out.line("tsgo.ResponseFailed(w, r, err, h.opts.ResponseErrorHandler)");
-      out.close();
-      out.line("return");
-      out.close();
-    }
-    out.open(`if err := res.Visit${o.goName}Response(w); err != nil {`).line("tsgo.ResponseFailed(w, r, err, h.opts.ResponseErrorHandler)").close();
+    for (const step of steps) this.emitHandlerStep(o, params, step, out);
     out.close();
     out.line();
+  }
+
+  /** Prints one step as HandlerSpec.Do describes it. */
+  private emitHandlerStep(o: OpModel, params: HandlerParam[], step: HandlerStep, out: Code): void {
+    const R = `${o.goName}RequestObject`;
+    const reject = (err: string) => out.line(`h.opts.RequestErrorHandler(w, r, ${err})`).line("return").close();
+    const fail = (err: string) => out.line(`h.opts.ResponseErrorHandler(w, r, ${err})`).line("return").close();
+    switch (step.kind) {
+      case "Authenticate":
+        out.line("ctx, ok := h.authenticate(w, r, op)");
+        out.open("if !ok {").line("return").close();
+        return;
+      case "LimitBody":
+        out.line("tsgo.LimitBody(w, r, h.opts.MaxRequestBodyBytes)");
+        if (!o.route.complex && o.params.some((p) => p.location === "path")) out.line("segs := tsgo.RawPathSegments(r)");
+        return;
+      case "MatchPath":
+        out.line(`m := route${o.goName}.FindStringSubmatch(r.URL.EscapedPath())`);
+        out.open("if m == nil {").line("http.NotFound(w, r)").line("return").close();
+        return;
+      case "ParseQuery":
+        out.line("q, queryErr := url.ParseQuery(r.URL.RawQuery)");
+        out.open("if queryErr != nil {");
+        out.line('err := tsgo.ParamError("query", "", tsgo.FormatError("URL query", queryErr))');
+        out.open('if failures.Stop(err, "query:", h.opts.CollectErrors) {');
+        reject("err");
+        out.close().line("_ = q");
+        return;
+      case "Negotiate":
+        out.line(`ct, contentErr := tsgo.RequestContentType(r, []string{${o.body!.contentTypes.map(goString).join(", ")}}, ${!!(o.body!.optional || o.body!.metadataOnly)})`);
+        out.open('if contentErr != nil && failures.Stop(contentErr, "body", h.opts.CollectErrors) {');
+        reject("contentErr");
+        out.line("_ = ct");
+        return;
+      case "Bind": {
+        const p = o.params[step.param];
+        const needs = { query: "queryErr", contentType: "contentErr", expansion: undefined, simple: undefined }[params[step.param]];
+        if (needs) out.open(`if ${needs} != nil {`).line(`failures.Skip(${goString(p.location + ":" + p.wire)})`).mid("} else {");
+        this.emitParamBinding(o, p, o.body ? "ct" : "", out);
+        if (needs) out.close();
+        return;
+      }
+      case "DecodeBody":
+        out.open("if contentErr == nil {");
+        this.emitBodyDecoding(o, out);
+        out.close();
+        return;
+      case "OpenStream":
+        // The items are read by the application, after the Report step.
+        this.emitBodyDecoding(o, out);
+        return;
+      case "ApplyDefaults":
+        out.line("request.ApplyDefaults()");
+        return;
+      case "Report":
+        out.open("if failures.Failed() {");
+        reject("failures.Err(request.ValidateWith)");
+        return;
+      case "Validate":
+        out.open("if err := request.Validate(); err != nil {");
+        reject(this.g.diagnosticMetadata ? "failures.ValidationError(err)" : "tsgo.ValidationRequestError(err)");
+        return;
+      case "Call":
+        out.open("handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {");
+        out.line(`return h.ssi.${o.goName}(ctx, request.(${R}))`);
+        out.close();
+        out.open("for i := len(h.opts.Middlewares) - 1; i >= 0; i-- {").line("handler = h.opts.Middlewares[i](handler, op)").close();
+        out.line("response, err := handler(ctx, w, r, request)");
+        return;
+      case "FinishStream":
+        out.open("if inputErr := finishRequest(); inputErr != nil {");
+        reject("inputErr");
+        return;
+      case "CheckError":
+        out.open("if err != nil {");
+        fail("err");
+        return;
+      case "CheckResponse":
+        out.line(`res, ok := response.(${o.goName}ResponseObject)`);
+        out.open("if !ok || tsgo.NilResponse(res) {");
+        fail(`fmt.Errorf("${o.goName}: unexpected response %T", response)`);
+        return;
+      case "ValidateResponse":
+        out.open("if h.opts.ValidateResponses {");
+        out.open(`if err := res.validate${o.goName}Response(); err != nil {`);
+        fail(`fmt.Errorf("${o.goName}: invalid response: %w", err)`);
+        out.close();
+        return;
+      case "StreamResponse":
+        out.line("if s, ok := res.(interface {");
+        out.line("	visitStream(w http.ResponseWriter, r *http.Request, validate bool) error");
+        out.open("}); ok {");
+        out.open("if err := s.visitStream(w, r, h.opts.ValidateResponses); err != nil {");
+        out.line("tsgo.ResponseFailed(w, r, err, h.opts.ResponseErrorHandler)");
+        out.close();
+        out.line("return");
+        out.close();
+        return;
+      case "WriteResponse":
+        out.open(`if err := res.Visit${o.goName}Response(w); err != nil {`).line("tsgo.ResponseFailed(w, r, err, h.opts.ResponseErrorHandler)").close();
+        return;
+    }
   }
 
   /**
@@ -1358,34 +1398,34 @@ export class GoServerGenerator {
     // The address of a decoded value; a named array (`model Tags is string[]`) is converted first.
     const ref = (v: string) => (p.type.decl?.kind === "array" ? `tsgo.Ptr(${p.type.expr}(${v}))` : `&${v}`);
     const assign = (v: string) => (p.optional ? `request.${p.goName} = ${ref(v)}` : `request.${p.goName} = ${v}`);
-    if (p.location === "path" && p.expansion) {
-      const e = p.expansion;
-      const args = `m[${e.group}], ${goString(e.op)}, ${wire}, ${e.explode}`;
+    if (p.location === "path" && p.shape !== "union") {
+      const e = p.expansion!;
+      const raw = expansionText(e);
+      const args = `${raw}, ${goString(e.op)}, ${wire}`;
       out.open("{");
-      out.open(`if m[${e.group}] == "" {`);
-      if (p.optional) out.line("// absent optional path parameter");
-      else out.lines_(fail(`tsgo.RequiredError("required parameter is missing")`));
-      out.mid("} else {");
+      if ("group" in e.from) {
+        out.open(`if ${raw} == "" {`);
+        if (p.optional) out.line("// absent optional path parameter");
+        else out.lines_(fail(`tsgo.RequiredError("required parameter is missing")`));
+        out.mid("} else {");
+      }
       if (p.shape === "model") {
-        out.line(`vals, err := tsgo.ParseExpansionObject(${args})`);
+        out.line(`vals, err := tsgo.ParseExpansionObject(${args}, ${e.explode})`);
         out.open("if err != nil {").lines_(fail("err")).close();
         out.line(`var v ${p.type.expr}`);
         this.emitTextFields(p.type.decl!, prop => resolveEncodedName(this.program, prop, "application/json"), fail, out);
       } else {
-        const fn = p.shape === "array" ? "ParseExpansionArray" : p.shape === "record" ? "ParseExpansionRecord" : "ParseExpansionValue";
-        out.line(`v, err := tsgo.${fn}(${args}, ${text})`);
+        out.line(p.shape === "value" ? `v, err := tsgo.ParseExpansionValue(${args}, ${text})` : `v, err := tsgo.ParseExpansion${p.shape === "array" ? "Array" : "Record"}(${args}, ${e.explode}, ${text})`);
         out.open("if err != nil {").lines_(fail("err")).close();
       }
       out.line(assign("v"));
-      out.close();
+      if ("group" in e.from) out.close();
       out.close();
       return;
     }
     if (p.shape === "union") {
       // Each variant decodes with the binding of its shape; tsgo.BindUnionParam selects one.
       const N = p.type.expr;
-      const seg = `tsgo.PathSegment(segs, ${p.segment}, ${p.rest ? "true" : "false"})`;
-      const style = goString(p.style ?? "simple");
       out.open("{");
       out.open(`v, present, err := tsgo.BindUnionParam([]tsgo.ParamVariant[${N}]{`);
       for (const vr of p.type.decl!.variants ?? []) {
@@ -1393,8 +1433,9 @@ export class GoServerGenerator {
         const t = array ? vr.type.elem!.text! : vr.type.text!;
         let call: string;
         if (p.location === "path") {
-          const decode = array ? `tsgo.DecodePathArray(${seg}, ${wire}, ${style}, ${p.explode}, ${t})` : p.rest || p.allowReserved ? `tsgo.DecodePathReserved(${seg}, ${t})` : `tsgo.DecodePathValue(${seg}, ${wire}, ${style}, ${p.explode}, ${t})`;
-          call = `x, err := ${decode}`;
+          const e = p.expansion!;
+          const args = `${expansionText(e)}, ${goString(e.op)}, ${wire}`;
+          call = `x, err := ${array ? `tsgo.ParseExpansionArray(${args}, ${e.explode}, ${t})` : `tsgo.ParseExpansionValue(${args}, ${t})`}`;
         } else if (p.location === "query") {
           call = `x, present, err := ${array ? (p.explode ? `tsgo.DecodeQueryArray(q, ${wire}, "", true, ${t})` : `tsgo.DecodeQueryList(r.URL.RawQuery, ${wire}, ${t})`) : `tsgo.DecodeQueryValue(q, ${wire}, ${t})`}`;
         } else if (p.location === "header") {
@@ -1420,23 +1461,22 @@ export class GoServerGenerator {
       return;
     }
     if (p.location === "query" && (p.shape === "record" || p.shape === "model")) {
-      // Exploded records/models own every query parameter not declared elsewhere (including the
-      // literal parameters written in the route).
-      const others = [...o.params.filter((x) => x.location === "query" && x !== p).map((x) => x.wire), ...o.route.literalQuery.map(([k]) => k)].map((x) => goString(x));
-      const exclude = `[]string{${others.join(", ")}}`;
+      // An exploded object reads the names that belong to it (verified/Uris.dfy).
+      const names = p.explode ? printNames(namesFor(o.queryReaders, o.queryLiterals, o.params.filter((x) => x.location === "query").indexOf(p))) : "";
       out.open("{");
       if (p.shape === "record") {
-        out.line(p.explode ? `v, present, err := tsgo.QueryRecord(q, ${wire}, true, ${exclude}, ${text})` : `v, present, err := tsgo.DecodeQueryRecord(r.URL.RawQuery, ${wire}, ${text})`);
+        out.line(p.explode ? `v, present, err := tsgo.QueryRecord(q, ${names}, ${text})` : `v, present, err := tsgo.DecodeQueryRecord(r.URL.RawQuery, ${wire}, ${text})`);
         out.open("if err != nil {").lines_(fail("err")).close();
       } else {
-        out.line(`vals, present, err := tsgo.QueryObject(r.URL.RawQuery, q, ${wire}, ${p.explode}, ${exclude})`);
+        out.line(p.explode ? `vals, present, err := tsgo.QueryObject(q, ${names})` : `vals, present, err := tsgo.DecodeQueryObject(r.URL.RawQuery, ${wire})`);
         out.open("if err != nil {").lines_(fail("err")).close();
         out.line(`var v ${p.type.expr}`);
-        out.open("if present {");
+        out.open(p.explode && !p.optional ? "{" : "if present {");
         this.emitTextFields(p.type.decl!, prop => resolveEncodedName(this.program, prop, "application/json"), fail, out);
         out.close();
       }
       if (p.optional) out.open("if present {").line(`request.${p.goName} = ${ref("v")}`).close();
+      else if (p.explode) out.line("_ = present // an object without properties is written as nothing").line(`request.${p.goName} = v`);
       else {
         out.open("if !present {").lines_(fail(`tsgo.RequiredError("required parameter is missing")`)).close();
         out.line(`request.${p.goName} = v`);
@@ -1449,17 +1489,6 @@ export class GoServerGenerator {
       out.line(`v, err := ${text}.Parse(${negotiated})`);
       out.open("if err != nil {").lines_(fail("err")).close();
       out.line(p.optional ? `request.${p.goName} = ${ref("v")}` : `request.${p.goName} = v`);
-      out.close();
-      return;
-    }
-    if (p.location === "path") {
-      const seg = `tsgo.PathSegment(segs, ${p.segment}, ${p.rest ? "true" : "false"})`;
-      out.open("{");
-      if (p.isArray) out.line(`v, err := tsgo.DecodePathArray(${seg}, ${wire}, ${goString(p.style ?? "simple")}, ${p.explode}, ${text})`);
-      else if (p.rest || p.allowReserved) out.line(`v, err := tsgo.DecodePathReserved(${seg}, ${text})`);
-      else out.line(`v, err := tsgo.DecodePathValue(${seg}, ${wire}, ${goString(p.style ?? "simple")}, ${p.explode}, ${text})`);
-      out.open("if err != nil {").lines_(fail("err")).close();
-      out.line(`request.${p.goName} = v`);
       out.close();
       return;
     }
@@ -1488,10 +1517,11 @@ export class GoServerGenerator {
     const fields = d.fields ?? [];
     const names = [...fields.map(f => nameOf(f.prop)), ...(d.ignored ?? []).map(nameOf)].map(goString).join(", ");
     const never = fields.filter(f => f.never).map(f => goString(nameOf(f.prop))).join(", ");
-    const closed = !!d.closed || (!d.additional && this.g.unknownPolicy === "tsgo.RejectUnknown");
+    const closed = this.isClosed(d);
     if (closed || never) {
       out.open(`if err := tsgo.CheckObjectKeys(vals, ${closed}, []string{${names}}, []string{${never}}); err != nil {`).lines_(fail("err")).close();
     }
+    if (!closed && !never && !fields.length && !d.additional) out.line("_ = vals // no properties");
     const decode = (t: GoType, name: string) => t.cat === "array"
       ? `tsgo.DecodeQueryArray(vals, ${name}, "", true, ${text(t.elem!)})`
       : `tsgo.DecodeQueryValue(vals, ${name}, ${text(t)})`;
@@ -1559,7 +1589,7 @@ export class GoServerGenerator {
     if (b.jsonl) {
       const e = b.jsonl;
       const prep = new Code();
-      e.defaults("(*v)", prep);
+      printValueDefaults(this.g, e, "(*v)", prep);
       const checks = this.g.plan.statements(e.shape());
       if (checks.length) {
         prep.line("vv := tsgo.NewValidator()");
@@ -1709,8 +1739,9 @@ function* allProps(m: Model): Iterable<ModelProperty> {
   yield* seen.values();
 }
 
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The Go expression of the escaped text of a path variable. */
+function expansionText(e: Expansion): string {
+  return "group" in e.from ? `m[${e.from.group}]` : `tsgo.PathSegment(segs, ${e.from.segment}, ${e.from.rest})`;
 }
 
 /** The text of a path segment without percent-encoding (as written when it is not valid). */

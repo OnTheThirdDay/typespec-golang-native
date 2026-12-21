@@ -261,15 +261,15 @@ func TestParameters(t *testing.T) {
 	if err != nil || strings.Join(xs, "") != "ab" {
 		t.Fatal(xs, err)
 	}
-	arr, err := DecodePathArray("a%2Cb,c", "p", "simple", false, StringText)
+	arr, err := ParseExpansionArray("a%2Cb,c", "", "p", false, StringText)
 	if err != nil || len(arr) != 2 || arr[0] != "a,b" {
 		t.Fatal(arr, err)
 	}
-	lbl, err := DecodePathArray(".a.b", "p", "label", true, StringText)
+	lbl, err := ParseExpansionArray(".a.b", ".", "p", true, StringText)
 	if err != nil || strings.Join(lbl, "") != "ab" {
 		t.Fatal(lbl, err)
 	}
-	m, err := DecodePathValue(";p=x", "p", "matrix", false, StringText)
+	m, err := ParseExpansionValue(";p=x", ";", "p", StringText)
 	if err != nil || m != "x" {
 		t.Fatal(m, err)
 	}

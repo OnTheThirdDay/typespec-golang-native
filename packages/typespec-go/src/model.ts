@@ -12,8 +12,11 @@
  *   other unions          → sum-type struct (one variant at a time)
  *   @discriminator base   → <Base>Union sum type over the derived models
  */
+import { planScalar } from "./verified/scalars.js";
 import { contractTypeKey } from "./external.js";
-import { type Plan, type Shape, type Site, UNCHECKED, constrained, openCheck, rangeExpr } from "./validation.js";
+import type { Defaults } from "./defaults.js";
+import { type Plan, type Shape, type Site, UNCHECKED, constrained, openCheck } from "./validation.js";
+import type { UnionPlans } from "./unions.js";
 import { createHash } from "node:crypto";
 import {
   type DecoratorApplication,
@@ -65,6 +68,7 @@ import { createDiagnostic } from "./lib.js";
 import { exportedName } from "./naming/index.js";
 import { defaultJSON, enumWireValue } from "./values.js";
 import { translateEcmaRegex } from "./regex.js";
+import { patchAddsNull } from "./verified/objects.js";
 import { type CheckedType, type DeclaredConstraints, type ExactConv, type IntKind, lowerConstraints, mergeDeclared } from "./verified/constraints.js";
 import { hasOneOf, unsupportedDecorators } from "./decorators-allowlist.js";
 
@@ -83,7 +87,7 @@ export interface GoType {
   rcodec?: () => string | undefined;
   /** Go expression of type tsgo.TextCodec[expr], when the type has a text form (parameters). */
   text?: string;
-  /** JSON kinds the encoding can take (tsgo.Kind* constants); undefined = any. */
+  /** JSON kinds an unnamed, non-nullable type reads (tsgo.Kind* constants); undefined = any. See kindsOf. */
   kinds?: string[];
   /** Numeric Go type used for bound checks. */
   num?: NumKind;
@@ -98,16 +102,11 @@ export interface GoType {
   decl?: Decl;
   /** What there is to validate in a value (excluding property constraints; evaluated after collection). */
   shape(): Shape;
-  /** Statements applying nested defaults to addressable expression `lval`. */
-  defaults(lval: string, out: Code): void;
-  /** True if defaults() can emit anything (evaluated after collection). */
-  hasDefaults(): boolean;
 }
 
 type NumKind = "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" | "uint64" | "float32" | "float64";
 
 const noValidation = { shape: () => UNCHECKED };
-const noDefaults = { defaults() {}, hasDefaults: () => false };
 
 export interface Field {
   prop: ModelProperty;
@@ -189,7 +188,6 @@ export interface Decl {
   /** array: a named array model (`model Docs is Doc[]`), its element type and item constraints. */
   arrayElem?: GoType;
   arrayConstraints?: Constraints;
-  hasDefaults?: boolean;
   /** Has a response encoding (MarshalResponseJSON) under `response-unset-nullable: null`. */
   nullUnset?: boolean;
   /**
@@ -290,6 +288,10 @@ export class GoModelGenerator {
   readonly orderedRecords: boolean;
   /** The validation of all declarations (set once they are collected). */
   plan!: Plan;
+  /** The verified decisions about unions (set with plan). */
+  unions!: UnionPlans;
+  /** What the ApplyDefaults methods do (verified/Defaults.dfy); set after collection. */
+  defaults!: Defaults;
   readonly defaultGetters: boolean;
   readonly unionAccessors: boolean;
   readonly diagnosticMetadata: boolean;
@@ -467,8 +469,8 @@ export class GoModelGenerator {
       case "Tuple":
         return this.namedRef(this.tupleDecl(type, ctx));
       case "Intrinsic":
-        if (type.name === "null") return { expr: "tsgo.NullType", codec: "tsgo.NullCodec", kinds: ["tsgo.KindNull"], cat: "other", ...noValidation, ...noDefaults };
-        if (type.name === "unknown") return { expr: "json.RawMessage", codec: "tsgo.RawCodec", cat: "other", ...noValidation, ...noDefaults };
+        if (type.name === "null") return { expr: "tsgo.NullType", codec: "tsgo.NullCodec", kinds: ["tsgo.KindNull"], cat: "other", ...noValidation };
+        if (type.name === "unknown") return { expr: "json.RawMessage", codec: "tsgo.RawCodec", cat: "other", ...noValidation };
         return this.fail(type, `'${type.name}' has no value representation`);
       case "StringTemplate":
         if (type.stringValue !== undefined) return this.literalRef([{ kind: "String", value: type.stringValue } as any], ctx);
@@ -489,15 +491,10 @@ export class GoModelGenerator {
       expr: name,
       codec: `tsgo.JSONCodec[${name}]()`,
       text: textCapable && this.declHasText(decl) ? textRef(decl.id) : undefined,
-      kinds: this.declKinds(decl),
       cat: "named",
       decl,
       rcodec: () => (decl.nullUnset ? `tsgo.WithEncoder(tsgo.JSONCodec[${name}](), ${name}.MarshalResponseJSON)` : undefined),
       shape: () => ({ kind: "named", decl }),
-      defaults: (lval, out) => {
-        if (decl.hasDefaults) out.line(`${lval}.ApplyDefaults()`);
-      },
-      hasDefaults: () => !!decl.hasDefaults,
     };
     if (decl.kind === "array") {
       // A named array is a Go slice type: parameters, forms and XML bind its items as for an
@@ -512,30 +509,6 @@ export class GoModelGenerator {
     if (d.kind === "enum") return !!d.enumBase?.text;
     if (d.kind === "scalar") return !!d.scalarBase?.text;
     return false;
-  }
-
-  private declKinds(d: Decl): string[] | undefined {
-    switch (d.kind) {
-      case "model":
-      case "poly":
-        return ["tsgo.KindObject"];
-      case "tuple":
-      case "array":
-        return ["tsgo.KindArray"];
-      case "enum":
-        return d.enumBase?.kinds;
-      case "scalar":
-        return d.scalarBase?.kinds;
-      case "union": {
-        if (d.discriminator) return ["tsgo.KindObject"];
-        const ks = new Set<string>();
-        for (const v of d.variants ?? []) {
-          if (!v.type.kinds) return undefined;
-          v.type.kinds.forEach((k) => ks.add(k));
-        }
-        return [...ks];
-      }
-    }
   }
 
   private newDecl(kind: DeclKind, source: Type, vis: number | undefined, baseName: string, qualifiers: string[], key: number = vis ?? -1): Decl {
@@ -740,7 +713,8 @@ export class GoModelGenerator {
     const ctx: Ctx = { vis, hint: hintBase + exportedName(prop.name), site: prop, mergePatch: d.mergePatch };
     const sourceType = this.propertyType(prop, ctx);
     // RFC 7396: null removes an optional member, so optional members are absent | null | value.
-    const type = optional && (d.mergePatch || (this.optionalNullable && !prop.defaultValue)) ? nullableType(sourceType) : sourceType;
+    const addsNull = d.mergePatch ? patchAddsNull(optional, sourceType.cat === "nullable") : optional && this.optionalNullable && !prop.defaultValue;
+    const type = addsNull ? nullableType(sourceType) : sourceType;
     this.checkConstraintTargets(prop, type, constraints);
     const f: Field = { prop, json, goName, type, optional, constraints, doc: getDoc(this.program, prop) };
     if (!d.mergePatch && type !== sourceType) f.sourceText = sourceType.text;
@@ -867,9 +841,16 @@ export class GoModelGenerator {
         const key = prop ? resolveEncodedName(this.program, prop, "application/json") : disc.propertyName;
         d.discriminator = { property: key, envelope: "none", envelopeProperty: "" };
         d.variants = [];
+        const usedNames = new Set(["Base"]);
+        const models = [...info.variants.values()];
         for (const [tag, derived] of info.variants) {
+          let name = exportedName(derived.name);
+          // A model with several discriminator values is a variant for each of them.
+          if (models.filter((m) => m === derived).length > 1) name += exportedName(tag);
+          while (usedNames.has(name)) name += "_";
+          usedNames.add(name);
           const t = this.modelRef(derived, { ...ctx, hint: derived.name });
-          d.variants.push({ name: exportedName(derived.name), tag, type: t, source: derived });
+          d.variants.push({ name, tag, type: t, source: derived });
         }
         d.fallback = { name: "Base", type: this.namedRef(this.modelDecl(base, ctx)), source: base };
       },
@@ -1133,7 +1114,7 @@ export class GoModelGenerator {
     d.doc = getDoc(this.program, m);
     this.checkDecorators(m);
     d.arrayConstraints = constraints;
-    d.arrayElem = this.guard(() => this.typeRef(m.indexer!.value, { ...ctx, hint: base + "Item" }), () => ({ expr: "json.RawMessage", codec: "tsgo.RawCodec", cat: "other", ...noValidation, ...noDefaults }));
+    d.arrayElem = this.guard(() => this.typeRef(m.indexer!.value, { ...ctx, hint: base + "Item" }), () => ({ expr: "json.RawMessage", codec: "tsgo.RawCodec", cat: "other", ...noValidation }));
     return d;
   }
 
@@ -1231,7 +1212,6 @@ export class GoModelGenerator {
       cat,
       num,
       shape: () => (extra ? openCheck(extra) : UNCHECKED),
-      ...noDefaults,
     });
     const badEncoding = (): never => {
       this.report("unsupported-encoding", site, { encoding: enc!.encoding ?? enc!.wire, type: name });
@@ -1248,10 +1228,6 @@ export class GoModelGenerator {
         if (enc && !asString) badEncoding();
         return simple("bool", asString ? "tsgo.JSONString(tsgo.BoolStringText)" : "tsgo.BoolCodec", "tsgo.BoolText", asString ? str : ["tsgo.KindBool"], "other");
       case "integer":
-        // The opt-in bounded representation is exactly the int64 mapping (encodings included).
-        if (this.integerInt64) return { ...this.stdScalar("int64", site, enc, location), boundedInteger: true };
-        if (enc && !asString) badEncoding();
-        return simple("tsgo.Integer", asString ? "tsgo.NumberAsString(tsgo.IntegerText)" : "tsgo.IntegerCodec", "tsgo.IntegerText", asString ? str : num, "decimal");
       case "int8":
       case "int16":
       case "int32":
@@ -1260,26 +1236,41 @@ export class GoModelGenerator {
       case "uint16":
       case "uint32":
       case "uint64":
-      case "safeint": {
-        const go = name === "safeint" ? "int64" : name;
-        const text = `tsgo.IntText[${go}]()`;
-        if (enc && !asString) badEncoding();
-        const extra = name === "safeint" ? (val: string, v: string, out: Code) => void out.line(`tsgo.SafeInt(${v}, ${val})`) : undefined;
-        return simple(go, asString ? `tsgo.NumberAsString(${text})` : `tsgo.IntCodec[${go}]()`, text, asString ? str : num, "integer", go as NumKind, extra);
-      }
+      case "safeint":
       case "float":
       case "float64":
-        if (enc && !asString) badEncoding();
-        return simple("float64", asString ? "tsgo.NumberAsString(tsgo.Float64Text)" : this.floatCodecs[0], "tsgo.Float64Text", asString ? str : num, "number", "float64", (val, v, out) => { out.line(`tsgo.Finite(${v}, float64(${val}))`); });
       case "float32":
-        if (enc && !asString) badEncoding();
-        return simple("float32", asString ? "tsgo.NumberAsString(tsgo.Float32Text)" : this.floatCodecs[1], "tsgo.Float32Text", asString ? str : num, "number", "float32", (val, v, out) => { out.line(`tsgo.Finite(${v}, float64(${val}))`); });
       case "numeric":
       case "decimal":
       case "decimal128": {
-        if (enc && !asString) badEncoding();
-        const extra = name === "decimal128" ? (val: string, v: string, out: Code) => void out.line(`tsgo.Decimal128(${v}, ${val})`) : undefined;
-        return simple("tsgo.Decimal", asString ? "tsgo.NumberAsString(tsgo.DecimalText)" : "tsgo.DecimalCodec", "tsgo.DecimalText", asString ? str : num, "decimal", undefined, extra);
+        // The Go type comes from the verified plan (verified/Scalars.dfy): every value arrives
+        // exactly (TypeSpec's float rounded to a float64) or is refused.
+        const plan = planScalar(name, enc, this.integerInt64);
+        if (plan?.kind !== "number") return badEncoding();
+        const kinds = plan.asString ? str : num;
+        const finite = (val: string, v: string, out: Code) => void out.line(`tsgo.Finite(${v}, float64(${val}))`);
+        const t = ((): GoType => {
+          switch (plan.go) {
+            case "float64":
+              return simple("float64", plan.asString ? "tsgo.NumberAsString(tsgo.Float64Text)" : this.floatCodecs[0], "tsgo.Float64Text", kinds, "number", "float64", finite);
+            case "float32":
+              return simple("float32", plan.asString ? "tsgo.NumberAsString(tsgo.Float32Text)" : this.floatCodecs[1], "tsgo.Float32Text", kinds, "number", "float32", finite);
+            case "Integer":
+              return simple("tsgo.Integer", plan.asString ? "tsgo.NumberAsString(tsgo.IntegerText)" : "tsgo.IntegerCodec", "tsgo.IntegerText", kinds, "decimal");
+            case "Decimal": {
+              const extra = name === "decimal128" ? (val: string, v: string, out: Code) => void out.line(`tsgo.Decimal128(${v}, ${val})`) : undefined;
+              return simple("tsgo.Decimal", plan.asString ? "tsgo.NumberAsString(tsgo.DecimalText)" : "tsgo.DecimalCodec", "tsgo.DecimalText", kinds, "decimal", undefined, extra);
+            }
+            default: {
+              const go = plan.go;
+              const text = `tsgo.IntText[${go}]()`;
+              const extra = name === "safeint" ? (val: string, v: string, out: Code) => void out.line(`tsgo.SafeInt(${v}, ${val})`) : undefined;
+              return simple(go, plan.asString ? `tsgo.NumberAsString(${text})` : `tsgo.IntCodec[${go}]()`, text, kinds, "integer", go as NumKind, extra);
+            }
+          }
+        })();
+        // TypeSpec's integer held as an int64 (option integer-int64).
+        return name === "integer" && this.integerInt64 ? { ...t, boundedInteger: true } : t;
       }
       case "bytes": {
         const e = enc?.encoding ?? "base64";
@@ -1293,7 +1284,8 @@ export class GoModelGenerator {
         if (e === "rfc7231") return simple("time.Time", "tsgo.JSONString(tsgo.DateTimeRFC7231)", "tsgo.DateTimeRFC7231", str, "other");
         if (e === "unixTimestamp") {
           // `integer` and `safeint` seconds use the int64 codec: larger values are rejected, never wrapped.
-          const w = enc!.wire === "int32" ? "int32" : ["int64", "integer", "safeint"].includes(enc!.wire) ? "int64" : badEncoding();
+          const plan = planScalar(name, enc, this.integerInt64);
+          const w = plan?.kind === "instant" ? plan.wire : badEncoding();
           return simple("time.Time", `tsgo.UnixTimestampCodec[${w}]()`, `tsgo.UnixTimestampText[${w}]()`, num, "other");
         }
         return badEncoding();
@@ -1308,10 +1300,10 @@ export class GoModelGenerator {
         const e = enc?.encoding ?? "ISO8601";
         if (e === "ISO8601") return simple("tsgo.Duration", "tsgo.JSONString(tsgo.DurationISO8601Text)", "tsgo.DurationISO8601Text", str, "other");
         if (e === "seconds" || e === "milliseconds") {
-          const w = ["integer", "safeint"].includes(enc!.wire) ? "int64" : enc!.wire;
-          if (!["int32", "int64", "float", "float32", "float64"].includes(w)) badEncoding();
-          const ctor = e === "seconds" ? "tsgo.DurationSecondsCodec" : "tsgo.DurationMillisecondsCodec";
-          const codec = `${ctor}(${goString(w === "float" ? "float64" : w)})`;
+          const plan = planScalar(name, enc, this.integerInt64);
+          if (plan?.kind !== "duration") return badEncoding();
+          const ctor = plan.unit === "seconds" ? "tsgo.DurationSecondsCodec" : "tsgo.DurationMillisecondsCodec";
+          const codec = `${ctor}(${goString(plan.wire)})`;
           return simple("tsgo.Duration", codec, `tsgo.DurationNumberText(${codec})`, num, "other");
         }
         return badEncoding();
@@ -1464,21 +1456,6 @@ function exactRat(c: ExactConv, x: string): string {
   }
 }
 
-/**
- * Suffix of the loop variables of a nested collection: above every loop variable (i, k, e and
- * their numbered forms) the enclosing expressions use, so that an inner loop never shadows a
- * variable it refers to (`for i2, e2 := range e`). Top-level loops keep i, k and e.
- */
-function loopSuffix(...exprs: string[]): string {
-  let max = 0;
-  for (const x of exprs) {
-    // Property names in string literals (`v.At("e")`) are no variables.
-    const code = x.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-    for (const m of code.matchAll(/(?<![\w.])[ike](\d*)(?!\w)/g)) max = Math.max(max, m[1] ? Number(m[1]) : 1);
-  }
-  return max ? String(max + 1) : "";
-}
-
 export function arrayType(elem: GoType): GoType {
   return {
     expr: `[]${elem.expr}`,
@@ -1491,14 +1468,6 @@ export function arrayType(elem: GoType): GoType {
     cat: "array",
     elem,
     shape: () => ({ kind: "items", elem: elem.shape() }),
-    defaults: (lval, out) => {
-      if (!elem.hasDefaults()) return;
-      const n = loopSuffix(lval);
-      out.open(`for i${n} := range ${rangeExpr(lval)} {`);
-      elem.defaults(`${lval}[i${n}]`, out);
-      out.close();
-    },
-    hasDefaults: () => elem.hasDefaults(),
   };
 }
 
@@ -1515,15 +1484,6 @@ export function mapType(elem: GoType, escaping = "tsgo.EscapeDefault"): GoType {
     cat: "map",
     elem,
     shape: () => ({ kind: "entries", elem: elem.shape() }),
-    defaults: (lval, out) => {
-      if (!elem.hasDefaults()) return;
-      const n = loopSuffix(lval);
-      out.open(`for k${n}, e${n} := range ${rangeExpr(lval)} {`);
-      elem.defaults(`e${n}`, out);
-      out.line(`${lval}[k${n}] = e${n}`);
-      out.close();
-    },
-    hasDefaults: () => elem.hasDefaults(),
   };
 }
 
@@ -1541,15 +1501,6 @@ export function orderedMapType(elem: GoType, escaping = "tsgo.EscapeDefault"): G
     ordered: true,
     elem,
     shape: () => ({ kind: "entries", elem: elem.shape() }),
-    defaults: (lval, out) => {
-      if (!elem.hasDefaults()) return;
-      const n = loopSuffix(lval);
-      out.open(`for k${n}, e${n} := range ${lval}.All() {`);
-      elem.defaults(`e${n}`, out);
-      out.line(`${lval}.Set(k${n}, e${n})`);
-      out.close();
-    },
-    hasDefaults: () => elem.hasDefaults(),
   };
 }
 
@@ -1562,17 +1513,9 @@ export function nullableType(inner: GoType): GoType {
       const e = inner.rcodec?.();
       return e && `tsgo.NullableCodec(${e})`;
     },
-    kinds: inner.kinds ? [...inner.kinds, "tsgo.KindNull"] : undefined,
     cat: "nullable",
     elem: inner,
     shape: () => ({ kind: "orNull", inner: inner.shape() }),
-    defaults: (lval, out) => {
-      if (!inner.hasDefaults()) return;
-      out.open(`if p := ${lval}.Ptr(); p != nil {`);
-      inner.defaults("(*p)", out);
-      out.close();
-    },
-    hasDefaults: () => inner.hasDefaults(),
   };
 }
 

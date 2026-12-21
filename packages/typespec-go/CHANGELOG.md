@@ -18,10 +18,51 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
   longer calls or loops over types that have nothing to validate. What is reported is unchanged.
 - The `http.ServeMux` patterns of a server, and the choice between operations that match the same
   path, are proven correct. Generated routes of overlapping operations change.
-- The runtime has a new function, `tsgo.MatchesRoute`, which generated servers use.
+- The order of the steps in generated HTTP handlers is proven correct: authentication, decoding,
+  defaults, validation, the application, the checks of its response. The steps are unchanged.
+- The bodies of `MarshalJSON` and `UnmarshalJSON` methods of models are proven correct: they accept
+  exactly the JSON the model allows, keep absent, null and set properties apart, and read back what
+  they wrote.
+- A model with two properties of the same JSON name, one of them inherited, is now a diagnostic. It
+  wrote the name twice.
+- The bodies of `ApplyDefaults` methods are proven correct: they set exactly the absent properties
+  that declare a default, at every depth. A default that contains itself
+  (`model A { next?: A = #{}; }`) is now a diagnostic. `ApplyDefaults` never returned for it.
+- The translation of patterns to Go regular expressions is proven correct. The text of some
+  generated expressions changes (`.` and counts), not what they match. Patterns that Go cannot
+  compile, because they nest too deeply or expand to too large an expression, are diagnostics.
+- The runtime has the new functions `tsgo.MatchesRoute` and `tsgo.CheckNoProperty`, which generated
+  code uses.
+- The choice of a union's variant, and how discriminators are written and read, are proven correct.
+- Unions that could not be read back are now diagnostics: a union that is one of its own variants;
+  one name for the discriminator and the envelope property; without an envelope, a hierarchy in
+  which only some models declare the discriminator, or a default variant that does not declare it.
+  Such code compiled, but encoding failed or lost the discriminator, or a variant was never tried.
+- How path variables and query objects are read is proven correct: for every accepted URI
+  template, the path a client builds from it binds each variable to its value, and each query name
+  goes to one parameter. Templates in which different values give the same path (`{x}{y}`,
+  `{x}-{y}`, `{.x}{.y}`) are now diagnostics, and so are two query parameters that would read the
+  same names. Templates with several variables are accepted when their values can be told apart,
+  also with optional, composite, `+` and `.` expansions. A label or reserved expansion whose items
+  may contain its separator gets the warning `ambiguous-expansion`.
+- A required exploded query object whose names are all absent is read as an empty object.
+- The Go type and codec of every number (numeric scalars, and instants and durations written as
+  numbers) are proven: every value of the type arrives unchanged (only `float` is rounded to a
+  `float64`), a number outside the Go type is refused, and what Go writes reads back.
+- Numbers inside strings and parameters must be JSON numbers for floats and `integer`, as for the
+  other integers: `+1`, `.5`, `1.`, `01` and surrounding spaces are refused.
+- Runtime API: `tsgo.DecodePathValue`, `DecodePathReserved`, `DecodePathArray`, `PathStyle`,
+  `QueryPairs` and `PairValue` are removed. `tsgo.ParseExpansionValue`, `QueryObject` and
+  `QueryRecord` take new arguments. New: `QueryNames`, `OnlyNames`, `ExceptNames` and
+  `DecodeQueryObject`.
 
 ### Fixed
 
+- With `invisible-properties: ignore`, an additional property with the name of an invisible property
+  is an error in `Validate` and when encoding. It was sent, and dropped by the reader.
+- Defaults inside a model used as a parameter, or as a part of a multipart body, are applied.
+- Counts with a leading zero in a pattern (`^a{01}$`) are counts. They matched the literal text
+  `{01}`.
 - Which operation answers no longer depends on the order of declaration. With `/a/b/{x}`,
   `/{y}/b/c` and `/{y}/b/d`, a request for `/a/b/d` could reach the third operation instead of the
   first.
@@ -29,6 +70,28 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
   is reached when it is declared after the same path without one.
 - A server with `HEAD /a/{x}` and `GET /a/b` no longer panics when its handler is created.
 - A request that an operation accepts is no longer redirected to the path with a trailing slash.
+- A variant of a `@discriminated` union that is itself a `@discriminator` hierarchy can be encoded
+  when its discriminator has another name.
+- An additional property named like the discriminator is no longer written beside it. Encoding
+  fails, and `Validate` reports it.
+- A model with several discriminator values (`kind: "circle" | "ellipse"`) generates code that
+  compiles, with a variant for each value.
+- `/users/{users}` binds the path segment, not the literal text `users`.
+- `{.x*}` with a scalar value such as `p.q`, and a scalar with a comma in a complex route, are
+  read; they gave 400.
+- An optional exploded query object stays absent when only unrelated names are sent
+  (`?debug=1`). Two exploded objects no longer take each other's names.
+- A model without properties as a query parameter generates code that compiles.
+- A response header array whose items contain a comma fails to encode. The items were written as
+  they were, and read back split.
+- The smallest duration (`-9223372036.854775808` seconds) can be used after it is read. `Std()`
+  failed.
+- A duration written as a float number fails to encode when the number would read back as another
+  duration.
+- RFC 3339 date-times and `plainTime` with more than nine fraction digits are refused. The extra
+  digits were dropped.
+- HTTP dates with fractions of a second, and date-times after the year 9999, fail to encode. The
+  fraction was dropped, and the year was written and then refused when read.
 
 ## [0.3.1] - 2026-12-20
 

@@ -6,6 +6,9 @@ import { type Diagnostic, type EmitContext, type Namespace, type Program, emitFi
 import { Visibility, createMetadataInfo, getAllHttpServices, getHttpService } from "@typespec/http";
 import { unsafe_mutateSubgraphWithNamespace } from "@typespec/compiler/experimental";
 import { assignNames, computeFlags, emitConversions, emitDecl, emitPatterns } from "./declgen.js";
+import { planDefaults } from "./defaults.js";
+import { checkNames } from "./objects.js";
+import { planUnions } from "./unions.js";
 import { planValidation } from "./validation.js";
 import { Code, goFile, resolveDeclRefs, validGoPath } from "./gowriter.js";
 import { type GoEmitterOptions, createDiagnostic } from "./lib.js";
@@ -123,7 +126,10 @@ export async function generateGo(program: Program, options: GoEmitterOptions): P
     g.nullUnsetResponses = true;
     computeFlags(g.decls, g.nullUnsetResponses);
   }
+  checkNames(g, (target, type, reason) => diagnostics.push(createDiagnostic({ code: "unsupported-type", target, format: { type, reason } })));
+  g.unions = planUnions(g, (target, type, reason) => diagnostics.push(createDiagnostic({ code: "unsupported-type", target, format: { type, reason } })));
   g.plan = planValidation(g);
+  g.defaults = planDefaults(g, (prop, reason) => diagnostics.push(createDiagnostic({ code: "invalid-default", target: prop, format: { name: prop.name, reason } })));
   // An exporting package publishes response codecs that downstream services may write, with or
   // without HTTP operations of its own: all of its declarations can be selected.
   const responseDecls = options["export-contract"] ? new Set(g.decls) : reachableDecls(server.responseTypes());

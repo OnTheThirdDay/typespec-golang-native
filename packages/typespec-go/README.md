@@ -198,6 +198,10 @@ With OpenAPI's `@oneOf` (on the union, or on a property whose type is an inline 
 must be valid for exactly one variant, as JSON Schema's `oneOf` requires. Input that several
 variants accept is rejected when decoding.
 
+The choice, and the round trip of discriminated unions, are [proven correct](verified/README.md).
+What a discriminated union writes is read back as the same variant. An additional property named
+like the discriminator makes encoding fail, and `Validate` reports it.
+
 **Errors when no variant decodes.** The error names the variants the input was meant for. They
 are identified only by the constants the variants declare: required properties with a single
 literal value, such as `kind: "circle"` or `revision: 2`, also when written as an enum member
@@ -231,18 +235,28 @@ These are three separate steps. They work outside HTTP too, for example on LLM o
    properties.
 2. `ApplyDefaults()` sets **absent optional** properties that declare a default, at every depth.
    An explicit `null` is kept. Each default is a new value, so no slices or maps are shared.
+   The methods are [proven](verified/README.md) to set exactly these properties.
 3. `Validate()` checks **constraints** (`@minLength`, `@pattern`, `@minValue`, `@minItems`, …,
    including those of the scalar chain), at every depth. It returns `tsgo.ValidationErrors` with
    JSON Pointer paths and constraint names.
 
 The server runs all three for every request.
 
+The order is [proven](verified/README.md). A request without valid authentication gets a 401 and is
+not decoded. Your code only runs for requests that decoded and met their constraints, with defaults
+applied. Two exceptions: a JSON Lines body is read while your code runs, and a middleware can change
+the request afterwards.
+
+**Proven JSON.** The `MarshalJSON` and `UnmarshalJSON` methods of models are
+[proven](verified/README.md) to accept exactly the JSON the model allows, to keep absent, null and
+set properties apart, and to read back what they wrote.
+
 **Proven validation.** The bodies of `Validate` methods come from a
 [proven-correct generator](verified/README.md). For every schema and every value, decoded or built
 by the application, they report exactly the declared constraints that the value violates, at any
 depth. Each report carries the path, the constraint's keyword and its declared limit, in a fixed
 order.
-The translation of patterns to RE2 is not part of the proof.
+The translation of patterns to RE2 is proven too.
 
 **Float bounds.** A bound on a `float32` or `float64` property is compared with the value as the
 type holds it: the JSON number and the bound are both rounded to the property's type, then
@@ -252,11 +266,18 @@ must be compared exactly.
 **Patterns** are ECMAScript regular expressions in Unicode mode (the `u` flag, as JSON Schema
 2020-12, Pydantic and JSON Schema validators use them), so they match code points. They are
 translated to RE2 with the same meaning, including `.`, `\s`, `\uXXXX`, surrogate pairs, `\u{…}`,
-`[\b]`, `[^]` and `\p{General_Category}`. These are compile errors: lookaround, backreferences,
-lone surrogates, script properties, escapes that Unicode mode forbids, and repetition counts
-above 1000.
+`[\b]`, `[^]` and `\p{…}` (categories and scripts). These are compile errors: lookaround,
+backreferences, lone surrogates, escapes that Unicode mode forbids, repetition counts above 1000,
+and patterns too large or too deeply nested for Go.
 
 **Numbers** keep every digit, in defaults, literal types and constraints.
+
+* The Go type of every number is [proven](verified/README.md) to hold every value of its
+  TypeSpec type: a number arrives unchanged (only `float` is rounded to a `float64`), a number
+  outside the Go type is refused, never wrapped, and what Go writes reads back as the same value.
+  This includes instants and durations written as numbers.
+* Inside strings and parameters, numbers are JSON numbers: `+1`, `.5`, `1.`, `01` and
+  surrounding spaces are refused.
 
 * TypeSpec 1.18 stores numeric literals by their `float64` value, so two literals that round to
   the same `float64` (such as `9007199254740995` and `9007199254740997`) become one value. Such
@@ -433,8 +454,7 @@ variant of a `@discriminated` union and the base model of a `<Base>Union`):
 
 * The variant is a model or a union. Nested unions, and derived models with their own
   discriminator, contribute the properties that have accessors in them. A union with any other
-  kind of variant (a scalar, an enum, an array, …), or one that contains itself, has no
-  accessors.
+  kind of variant (a scalar, an enum, an array, …) has no accessors.
 * The variant has the property (by JSON name), and it is not a constant there. A constant such as
   `kind: "cat"` has no Go field; `Kind()` tells the variants apart.
 * The variant reads it as the same Go type, with the same nullability and presence:
@@ -950,6 +970,12 @@ h := api.NewHandler(impl, api.ServerOptions{
   RFC 6570 expressions inside path segments, label, matrix and path styles, optional `{/x}`,
   records and literal query text. Expressions with several variables (`{a,b}`) and prefix
   modifiers (`{s:3}`, when `@maxLength` does not exceed the prefix) are supported.
+* How the variables are read is [proven correct](verified/README.md): the path a client builds
+  from the template binds each variable to its value. A template in which different values give
+  the same path (`{x}{y}`, `{x}-{y}`, `{.x}{.y}`) is a compile error: separate the variables with a
+  character their values cannot contain, such as `/`. A label (`{.x*}`) or reserved (`{+x}`) list
+  whose items may contain its separator gets the warning `ambiguous-expansion`, because RFC 6570
+  does not escape it.
 * When several operations match a path, the first difference between their templates decides:
   literal text first, then an expression with literal text (`{name}.json`), then a variable, then
   the rest of the path. The order of declaration does not matter. This also holds for routes that
@@ -965,6 +991,9 @@ h := api.NewHandler(impl, api.ServerOptions{
 * A model in a path parameter binds from RFC 6570 key/value pairs: `/items/{filter}` accepts
   `/items/n,2,label,a%2Cb`. Binding checks required fields, encoded property names and closed
   models. Exploded matrix keys with an empty value are written `;label`.
+* An exploded query model or record reads its own names: a model the names it declares, a record
+  the names no other query parameter reads. Two parameters that would read the same names are a
+  compile error. A required exploded model whose names are all absent is an empty model.
 * A nullable parameter (`@query after?: string | null`, common in OpenAPI imports) binds as its
   non-null type, because a query string cannot carry null.
 * A union of scalars and arrays of scalars (`string | string[]`, `integer | string`) binds by the

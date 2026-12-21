@@ -547,66 +547,6 @@ func PathSegment(segs []string, i int, rest bool) string {
 	return segs[i]
 }
 
-// PathStyle maps TypeSpec path styles.
-func PathStyle(style string) uri.PathStyle {
-	switch style {
-	case "label":
-		return uri.PathStyleLabel
-	case "matrix":
-		return uri.PathStyleMatrix
-	}
-	return uri.PathStyleSimple
-}
-
-// DecodePathValue decodes a scalar path parameter from its escaped segment.
-func DecodePathValue[T any](raw, name, style string, explode bool, tc TextCodec[T]) (T, error) {
-	var zero T
-	d := uri.NewPathDecoder(uri.PathDecoderConfig{Param: name, Value: raw, Style: PathStyle(style), Explode: explode})
-	s, err := d.DecodeValue()
-	if err != nil {
-		return zero, err
-	}
-	if s, err = url.PathUnescape(s); err != nil {
-		return zero, err
-	}
-	if s == "" {
-		return zero, syntaxErrorf("empty value")
-	}
-	return tc.parse(s)
-}
-
-// DecodePathReserved decodes an allowReserved (`{+name}`) path parameter.
-func DecodePathReserved[T any](raw string, tc TextCodec[T]) (T, error) {
-	s, err := url.PathUnescape(raw)
-	if err != nil {
-		var zero T
-		return zero, err
-	}
-	return tc.parse(s)
-}
-
-// DecodePathArray decodes an array path parameter.
-func DecodePathArray[T any](raw, name, style string, explode bool, tc TextCodec[T]) ([]T, error) {
-	d := uri.NewPathDecoder(uri.PathDecoderConfig{Param: name, Value: raw, Style: PathStyle(style), Explode: explode})
-	var out []T
-	err := d.DecodeArray(func(d uri.Decoder) error {
-		s, err := d.DecodeValue()
-		if err != nil {
-			return err
-		}
-		if s, err = url.PathUnescape(s); err != nil {
-			return err
-		}
-		v, err := tc.parse(s)
-		if err != nil {
-			return err
-		}
-		out = append(out, v)
-		return nil
-	})
-	return out, err
-}
-
 // QueryStyle maps TypeSpec array encodings of query parameters.
 func QueryStyle(encoding string) uri.QueryStyle {
 	switch encoding {
@@ -736,6 +676,9 @@ func DecodeHeaderArray[T any](h http.Header, name string, tc TextCodec[T]) ([]T,
 	}
 	out := []T{}
 	for _, line := range vals {
+		if strings.TrimSpace(line) == "" {
+			continue // a list without items
+		}
 		for _, s := range strings.Split(line, ",") {
 			v, err := tc.parse(strings.TrimSpace(s))
 			if err != nil {
@@ -780,13 +723,17 @@ func DecodeCookieArray[T any](r *http.Request, name string, tc TextCodec[T]) ([]
 	return out, true, nil
 }
 
-// FormatHeaderArray formats an array header value in simple style.
+// FormatHeaderArray formats an array header value in simple style. An item that the list cannot
+// carry is an error: one with a comma or with spaces around it, or a single empty one.
 func FormatHeaderArray[T any](xs []T, tc TextCodec[T]) (string, error) {
 	parts := make([]string, len(xs))
 	for i, x := range xs {
 		s, err := tc.Format(x)
 		if err != nil {
 			return "", err
+		}
+		if strings.Contains(s, ",") || strings.TrimSpace(s) != s || s == "" && len(xs) == 1 {
+			return "", fmt.Errorf("[%d]: a comma-separated header cannot carry the item %q", i, s)
 		}
 		parts[i] = s
 	}

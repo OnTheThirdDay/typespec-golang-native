@@ -5,6 +5,7 @@
 import { unionVariants } from "./accessors.js";
 import { Code, goString } from "./gowriter.js";
 import type { Constraints, Decl, GoModelGenerator, GoType } from "./model.js";
+import { reservedNames } from "./objects.js";
 import { type DeclShape, type Member, type Method, type Shape as PlanShape, type SiteConstraints, type Step, type Stmt, ValidationPlan } from "./verified/validate.js";
 
 /** A check of one value: its declared constraints, or another check. */
@@ -61,7 +62,7 @@ function declBody(g: GoModelGenerator, d: Decl): DeclShape<Site, Decl>["body"] {
       return {
         kind: "object",
         members: checkedFields(d).map((f) => ({ step: f.json, optional: f.optional, shape: constrained(g, f.type, f.constraints, f.prop) })),
-        reserved: d.fields!.map((f) => f.json),
+        reserved: reservedNames(g, d),
         additional: d.additional?.shape(),
       };
     case "tuple":
@@ -72,9 +73,8 @@ function declBody(g: GoModelGenerator, d: Decl): DeclShape<Site, Decl>["body"] {
       return {
         kind: "union",
         variants: unionVariants(d).map((v, i) => {
-          // Without an envelope, the discriminator property is part of the variant's value.
-          const field = v.type.decl?.fields?.find((f) => f.json === disc?.property);
-          const open = disc?.envelope === "none" && (i >= d.variants!.length || (field && !field.literal));
+          // Encoding fails when the variant's own data gives another discriminator.
+          const open = g.unions.discriminated.get(d)?.mayFail[i];
           return { shape: v.type.shape(), sites: open ? [{ print: printDiscriminatorCheck }] : [] };
         }),
         // Enveloped variants are validated at the envelope property, where their values are.

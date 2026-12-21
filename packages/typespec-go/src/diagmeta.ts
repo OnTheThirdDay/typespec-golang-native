@@ -7,6 +7,7 @@
 import { getObjectName } from "./decorators.js";
 import { Code, declRef, goString } from "./gowriter.js";
 import { type Constraints, type Decl, type Field, type GoModelGenerator, type GoType, mergeConstraints } from "./model.js";
+import { kindsOf } from "./unions.js";
 
 const KIND_TYPES: Record<string, string> = {
   "tsgo.KindString": "string",
@@ -30,10 +31,11 @@ function integral(t: GoType): boolean {
  * The JSON types a value of t is sent as ("integer" for integer types sent as JSON numbers), or
  * undefined when it can be any JSON value.
  */
-export function jsonTypes(t: GoType): string[] | undefined {
-  if (!t.kinds) return undefined;
+export function jsonTypes(g: GoModelGenerator, t: GoType): string[] | undefined {
+  const kinds = kindsOf(g, t);
+  if (!kinds) return undefined;
   const out: string[] = [];
-  for (const k of t.kinds) {
+  for (const k of kinds) {
     let name = KIND_TYPES[k];
     if (!name) return undefined;
     if (name === "number" && integral(t.cat === "nullable" ? t.elem! : t)) name = "integer";
@@ -76,9 +78,9 @@ function effectiveConstraints(f: Field): Constraints {
 }
 
 /** Go code of a tsgo.FieldInfo. */
-function fieldInfo(f: Field): string {
+function fieldInfo(g: GoModelGenerator, f: Field): string {
   const parts = [`Name: ${goString(f.json)}`];
-  const types = jsonTypes(f.type);
+  const types = jsonTypes(g, f.type);
   if (types) parts.push(`Types: ${goStrings(types)}`);
   const values = declaredValues(f.type, f.literal);
   if (values) parts.push(`Values: ${goValues(values)}`);
@@ -105,7 +107,7 @@ export function emitObjectInfo(g: GoModelGenerator, d: Decl, out: Code): void {
   out.line(`Name: ${goString(name)},`);
   out.open("Fields: []tsgo.FieldInfo{");
   for (const f of d.fields ?? []) {
-    if (!f.never) out.line(`${fieldInfo(f)},`);
+    if (!f.never) out.line(`${fieldInfo(g, f)},`);
   }
   out.close("},");
   out.close("}");

@@ -258,8 +258,8 @@ module GoModel {
   }
 
   // The regular expression compiled for a pattern matches a Go string exactly when the declared
-  // pattern matches the string's runes. (The ECMAScript-to-RE2 translation, src/regex.ts, is
-  // outside these proofs; this is what it must achieve.)
+  // pattern matches the string's runes. Regex.PatternsAreFaithful proves it for the translation
+  // the emitter uses.
   ghost predicate RegexFaithful(re: GoMatcher, m: Matcher) {
     forall p: string, s: seq<byte> :: re(p, s) == m(p, Utf8Decode(s))
   }

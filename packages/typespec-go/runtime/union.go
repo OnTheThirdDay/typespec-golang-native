@@ -89,8 +89,8 @@ type UnionVariant struct {
 	// are then reported; they never influence which variant is selected.
 	Consts []UnionConst
 	// Try decodes and validates data. It returns a function storing the decoded value (nil if
-	// the data does not decode structurally), whether the variant accounts for every property
-	// of a JSON object (see Covers), and the decoding or validation error. The validation checks
+	// the data does not decode structurally), whether encoding the decoded value
+	// gives the same JSON, and the decoding or validation error. The validation checks
 	// the declared constraints only (NewConstraintValidator): application checks never take part
 	// in selecting a variant. A decoding error may carry the union holding the partially decoded
 	// variant (WithPartial), kept when that variant is the one reported.
@@ -106,7 +106,7 @@ type UnionConst struct {
 // DecodeUnion implements the documented decoding policy for undiscriminated unions. Variants
 // are tried in declaration order and the selected one is:
 //
-//  1. the first variant that decodes, validates and accounts for every property of an object;
+//  1. the first variant that decodes, validates and encodes back to the same JSON;
 //  2. otherwise the first variant that decodes and validates;
 //  3. otherwise the first variant that decodes structurally (its constraint violations are then
 //     reported by Validate, with the precise path, as for any other value).

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"math"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -51,11 +52,11 @@ func TestURITemplateExpansions(t *testing.T) {
 		t.Fatal(m, err)
 	}
 	q := url.Values{"a": {"1"}, "b": {"2"}, "other": {"x"}}
-	rec, ok, err := QueryRecord(q, "p", true, []string{"other"}, IntText[int32]())
+	rec, ok, err := QueryRecord(q, ExceptNames("other"), IntText[int32]())
 	if err != nil || !ok || len(rec) != 2 {
 		t.Fatal(rec, err)
 	}
-	if _, _, err := QueryRecord(url.Values{"p": {"a,1,a,2"}}, "p", false, nil, IntText[int32]()); err == nil {
+	if _, _, err := DecodeQueryRecord("p=a,1,a,2", "p", IntText[int32]()); err == nil {
 		t.Fatal("duplicate record key accepted")
 	}
 }
@@ -299,4 +300,56 @@ func FuzzJSONLFraming(f *testing.F) {
 			t.Fatalf("framing %q: %q (%v)", raw, b, err)
 		}
 	})
+}
+
+// Times and durations that cannot be read or written as they are are refused, never changed.
+func TestTimesAndDurationsAreNotChanged(t *testing.T) {
+	for _, s := range []string{"2024-01-02T03:04:05.1234567891Z", "2024-01-02T03:04:05,1234567891Z"} {
+		if _, err := DateTimeRFC3339.Parse(s); err == nil {
+			t.Errorf("RFC 3339 %q: accepted", s)
+		}
+	}
+	if v, err := DateTimeRFC3339.Parse("2024-01-02T03:04:05.123456789Z"); err != nil || v.Nanosecond() != 123456789 {
+		t.Errorf("RFC 3339 nanoseconds: %v %v", v, err)
+	}
+	for _, v := range []time.Time{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(-1, 1, 1, 0, 0, 0, 0, time.UTC)} {
+		if s, err := DateTimeRFC3339.Format(v); err == nil {
+			t.Errorf("RFC 3339 %v: wrote %q", v, s)
+		}
+		if s, err := DateTimeRFC7231.Format(v); err == nil {
+			t.Errorf("HTTP date %v: wrote %q", v, s)
+		}
+	}
+	if s, err := DateTimeRFC7231.Format(time.Date(2024, 1, 2, 3, 4, 5, 1, time.UTC)); err == nil {
+		t.Errorf("HTTP date with nanoseconds: wrote %q", s)
+	}
+	if s, err := DateTimeRFC7231.Format(time.Date(2024, 1, 2, 3, 4, 5, 0, time.FixedZone("x", 3600))); err != nil || s != "Tue, 02 Jan 2024 02:04:05 GMT" {
+		t.Errorf("HTTP date: %q %v", s, err)
+	}
+	if _, err := ParseTimeOfDay("10:11:12.1234567891"); err == nil {
+		t.Error("time of day with 10 fraction digits: accepted")
+	}
+	if v, err := ParseTimeOfDay("10:11:12.123456789"); err != nil || v.Nanosecond != 123456789 {
+		t.Errorf("time of day: %v %v", v, err)
+	}
+	// 123456789.123456789 s is no float64 number of seconds: the nearest float stands for
+	// another duration.
+	d := DurationOf(123456789*time.Second + 123456789)
+	if b, err := DurationSecondsCodec("float64").Encode(d); err == nil {
+		t.Errorf("float64 seconds: wrote %s", b)
+	}
+	if b, err := DurationSecondsCodec("float32").Encode(DurationOf(1500 * time.Millisecond)); err != nil || string(b) != "1.5" {
+		t.Errorf("float32 seconds: %s %v", b, err)
+	}
+	if std, err := DurationOf(time.Duration(math.MinInt64)).Std(); err != nil || std != time.Duration(math.MinInt64) {
+		t.Errorf("the smallest duration: %v %v", std, err)
+	}
+	for _, s := range []string{"+1", ".5", "1.", "01", " 1", "1 ", "0x10", "1_0", "Inf"} {
+		if _, err := Float64Text.Parse(s); err == nil {
+			t.Errorf("float64 %q: accepted", s)
+		}
+		if _, err := IntegerText.Parse(s); err == nil {
+			t.Errorf("integer %q: accepted", s)
+		}
+	}
 }

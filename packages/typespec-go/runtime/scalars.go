@@ -177,7 +177,11 @@ var Float32Text = TextCodec[float32]{
 	},
 }
 
+// parseFloatText reads a JSON number (as inside strings and parameters), rounded to the float.
 func parseFloatText(s string, bits int) (float64, error) {
+	if !isJSONNumberText(s) {
+		return 0, fmt.Errorf("invalid number %q", truncateNumber(s))
+	}
 	f, err := strconv.ParseFloat(s, bits)
 	mantissa, _, _ := strings.Cut(strings.ToLower(s), "e")
 	if f == 0 && strings.ContainsAny(mantissa, "123456789") {
@@ -194,11 +198,16 @@ func parseFloatText(s string, bits int) (float64, error) {
 
 // DateTimeRFC3339 is the default encoding of utcDateTime and offsetDateTime.
 var DateTimeRFC3339 = TextCodec[time.Time]{
-	Name:   "date-time",
-	Format: func(v time.Time) (string, error) { return v.Format(time.RFC3339Nano), nil },
+	Name: "date-time",
+	Format: func(v time.Time) (string, error) {
+		if y := v.Year(); y < 0 || y > 9999 {
+			return "", fmt.Errorf("date-time %v: RFC 3339 has no year %d", v, y)
+		}
+		return v.Format(time.RFC3339Nano), nil
+	},
 	Parse: func(s string) (time.Time, error) {
 		t, err := time.Parse(time.RFC3339Nano, s)
-		if err != nil {
+		if err != nil || fractionDigits(s) > 9 {
 			return time.Time{}, fmt.Errorf("invalid RFC 3339 date-time %q", s)
 		}
 		return t, nil
@@ -207,8 +216,17 @@ var DateTimeRFC3339 = TextCodec[time.Time]{
 
 // DateTimeRFC7231 is the HTTP-date (IMF-fixdate) encoding, e.g. "Sun, 06 Nov 1994 08:49:37 GMT".
 var DateTimeRFC7231 = TextCodec[time.Time]{
-	Name:   "http-date",
-	Format: func(v time.Time) (string, error) { return v.UTC().Format(http.TimeFormat), nil },
+	Name: "http-date",
+	Format: func(v time.Time) (string, error) {
+		u := v.UTC()
+		if u.Nanosecond() != 0 {
+			return "", fmt.Errorf("date-time %v has sub-second precision, which an HTTP date cannot carry", v)
+		}
+		if y := u.Year(); y < 0 || y > 9999 {
+			return "", fmt.Errorf("date-time %v: an HTTP date has no year %d", v, y)
+		}
+		return u.Format(http.TimeFormat), nil
+	},
 	Parse: func(s string) (time.Time, error) {
 		t, err := time.Parse(http.TimeFormat, s)
 		if err != nil {
@@ -216,6 +234,20 @@ var DateTimeRFC7231 = TextCodec[time.Time]{
 		}
 		return t, nil
 	},
+}
+
+// fractionDigits is the number of digits after the decimal point of a time ('.' or ','), which
+// time.Parse reads beyond nanoseconds by dropping the rest.
+func fractionDigits(s string) int {
+	i := strings.IndexAny(s, ".,")
+	if i < 0 {
+		return 0
+	}
+	n := 0
+	for i+1+n < len(s) && s[i+1+n] >= '0' && s[i+1+n] <= '9' {
+		n++
+	}
+	return n
 }
 
 // UnixTimestampCodec encodes time as integer seconds since the Unix epoch. Sub-second precision
@@ -301,7 +333,7 @@ func (t TimeOfDay) String() string {
 // ParseTimeOfDay parses HH:MM:SS[.fraction].
 func ParseTimeOfDay(s string) (TimeOfDay, error) {
 	t, err := time.Parse("15:04:05.999999999", s)
-	if err != nil {
+	if err != nil || fractionDigits(s) > 9 {
 		return TimeOfDay{}, fmt.Errorf("invalid time %q", s)
 	}
 	return TimeOfDay{Hour: t.Hour(), Minute: t.Minute(), Second: t.Second(), Nanosecond: t.Nanosecond()}, nil
@@ -334,16 +366,18 @@ type Duration struct {
 // DurationOf converts a time.Duration.
 func DurationOf(d time.Duration) Duration {
 	var out Duration
+	// The magnitude in uint64: negating the smallest time.Duration overflows int64.
+	m := uint64(d)
 	if d < 0 {
 		out.Negative = true
-		d = -d
+		m = -m
 	}
-	out.Hours = int64(d / time.Hour)
-	d -= time.Duration(out.Hours) * time.Hour
-	out.Minutes = int64(d / time.Minute)
-	d -= time.Duration(out.Minutes) * time.Minute
-	out.Seconds = int64(d / time.Second)
-	out.Nanoseconds = int64(d - time.Duration(out.Seconds)*time.Second)
+	out.Hours = int64(m / uint64(time.Hour))
+	m %= uint64(time.Hour)
+	out.Minutes = int64(m / uint64(time.Minute))
+	m %= uint64(time.Minute)
+	out.Seconds = int64(m / uint64(time.Second))
+	out.Nanoseconds = int64(m % uint64(time.Second))
 	return out
 }
 
@@ -523,9 +557,12 @@ func DurationMillisecondsCodec(numberType string) Codec[Duration] {
 	return durationUnitCodec(numberType, time.Millisecond)
 }
 
+var errChanged = errors.New("changed")
+
 func durationUnitCodec(numberType string, unit time.Duration) Codec[Duration] {
 	isInt := numberType == "int32" || numberType == "int64"
-	return Codec[Duration]{
+	var c Codec[Duration]
+	c = Codec[Duration]{
 		Encode: func(v Duration) ([]byte, error) {
 			std, err := v.Std()
 			if err != nil {
@@ -545,7 +582,23 @@ func durationUnitCodec(numberType string, unit time.Duration) Codec[Duration] {
 			if numberType == "float32" {
 				bits = 32
 			}
-			return encodeFloat(float64(std)/float64(unit), bits)
+			// The float nearest to the duration may stand for another duration: then refuse it.
+			b, err := encodeFloat(float64(std)/float64(unit), bits)
+			if err != nil {
+				return nil, err
+			}
+			back, err := c.Decode(b)
+			if err == nil {
+				var same time.Duration
+				same, err = back.Std()
+				if err == nil && same != std {
+					err = errChanged
+				}
+			}
+			if err != nil {
+				return nil, fmt.Errorf("duration %v is not exactly a float%d number of %v", std, bits, unit)
+			}
+			return b, nil
 		},
 		Decode: func(data []byte) (Duration, error) {
 			if isInt {
@@ -584,6 +637,7 @@ func durationUnitCodec(numberType string, unit time.Duration) Codec[Duration] {
 			return DurationOf(time.Duration(ns.Num().Int64())), nil
 		},
 	}
+	return c
 }
 
 // DurationNumberText is the text form of a numeric duration encoding.
@@ -678,7 +732,12 @@ var IntegerCodec = Codec[Integer]{
 var IntegerText = TextCodec[Integer]{
 	Name:   "integer",
 	Format: func(v Integer) (string, error) { return v.String(), nil },
-	Parse:  func(s string) (Integer, error) { return IntegerCodec.Decode([]byte(s)) },
+	Parse: func(s string) (Integer, error) {
+		if !isJSONNumberText(s) {
+			return Integer{}, fmt.Errorf("invalid integer %q", truncateNumber(s))
+		}
+		return IntegerCodec.Decode([]byte(s))
+	},
 }
 
 // Decimal is an exact base-10 number (TypeSpec numeric, decimal, decimal128). It keeps the

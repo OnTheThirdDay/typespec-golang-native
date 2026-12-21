@@ -352,6 +352,19 @@ func injectProperty(object []byte, name, value string, e Escaping) ([]byte, erro
 	return append(out, rest...), nil
 }
 
+// CheckNoProperty fails if an object has a property. Generated code calls it before adding the
+// discriminator to a variant whose additional properties could have the same name.
+func CheckNoProperty(object []byte, name string) error {
+	r, err := NewObjectReader(object)
+	if err != nil {
+		return err
+	}
+	if _, ok := r.fields[name]; ok {
+		return fmt.Errorf("additional property %q collides with the discriminator", name)
+	}
+	return nil
+}
+
 // StripProperty removes a property from a JSON object, preserving the order of the others.
 func StripProperty(object []byte, name string) ([]byte, error) {
 	r, err := NewObjectReader(object)

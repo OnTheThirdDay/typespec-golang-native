@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -38,15 +39,11 @@ func opOf(op string) (expansionOp, error) {
 	return expansionOp{}, fmt.Errorf("unsupported URI template operator %q", op)
 }
 
-func unescape(op, s string) (string, error) {
-	return url.PathUnescape(s)
-}
-
 // ExpansionPresent reports whether a captured expansion holds a value (an undefined
 // variable expands to the empty string).
 func ExpansionPresent(raw string) bool { return raw != "" }
 
-// SplitExpansion returns the percent-decoded items of a primitive (one item) or array value.
+// SplitExpansion returns the percent-decoded items of an array value.
 func SplitExpansion(raw, op, name string, explode bool) ([]string, error) {
 	o, err := opOf(op)
 	if err != nil {
@@ -79,7 +76,7 @@ func SplitExpansion(raw, op, name string, explode bool) ([]string, error) {
 		parts = strings.Split(body, ",")
 	}
 	for i, p := range parts {
-		if parts[i], err = unescape(op, p); err != nil {
+		if parts[i], err = url.PathUnescape(p); err != nil {
 			return nil, err
 		}
 	}
@@ -112,8 +109,8 @@ func SplitExpansionPairs(raw, op, name string, explode bool) ([][2]string, error
 			if !ok && !o.named {
 				return nil, syntaxErrorf("expected key=value, got %q", p)
 			}
-			kk, err1 := unescape(op, k)
-			vv, err2 := unescape(op, v)
+			kk, err1 := url.PathUnescape(k)
+			vv, err2 := url.PathUnescape(v)
 			if err := errors.Join(err1, err2); err != nil {
 				return nil, err
 			}
@@ -133,8 +130,8 @@ func SplitExpansionPairs(raw, op, name string, explode bool) ([][2]string, error
 		return nil, syntaxErrorf("record expansion %q has an odd number of items", body)
 	}
 	for i := 0; i < len(items); i += 2 {
-		k, err1 := unescape(op, items[i])
-		v, err2 := unescape(op, items[i+1])
+		k, err1 := url.PathUnescape(items[i])
+		v, err2 := url.PathUnescape(items[i+1])
 		if err := errors.Join(err1, err2); err != nil {
 			return nil, err
 		}
@@ -143,24 +140,26 @@ func SplitExpansionPairs(raw, op, name string, explode bool) ([][2]string, error
 	return out, nil
 }
 
-// ParseExpansionValue decodes a primitive expansion.
-func ParseExpansionValue[T any](raw, op, name string, explode bool, tc TextCodec[T]) (T, error) {
+// ParseExpansionValue decodes a primitive expansion: everything after the prefix and, for a
+// matrix expansion, the name.
+func ParseExpansionValue[T any](raw, op, name string, tc TextCodec[T]) (T, error) {
 	var zero T
-	if op == "+" {
-		s, err := url.PathUnescape(raw)
-		if err != nil {
-			return zero, err
-		}
-		return tc.parse(s)
-	}
-	items, err := SplitExpansion(raw, op, name, explode)
+	o, err := opOf(op)
 	if err != nil {
 		return zero, err
 	}
-	if len(items) != 1 {
-		return zero, syntaxErrorf("expected one value, got %d", len(items))
+	body, ok := strings.CutPrefix(raw, o.prefix)
+	if ok && o.named {
+		body, ok = cutNamed(body, name)
 	}
-	return tc.parse(items[0])
+	if !ok {
+		return zero, syntaxErrorf("unexpected expansion %q of %q", raw, name)
+	}
+	s, err := url.PathUnescape(body)
+	if err != nil {
+		return zero, err
+	}
+	return tc.parse(s)
 }
 
 // ParseExpansionArray decodes an array expansion.
@@ -253,68 +252,56 @@ func DecodeQueryRecord[T any](rawQuery, name string, tc TextCodec[T]) (map[strin
 	return v, true, err
 }
 
-// QueryPairs returns the key/value pairs of a record or model query parameter: non-exploded
-// as `name=k1,v1,k2,v2`, exploded as separate parameters `k1=v1&k2=v2` (every query parameter
-// whose name is not in exclude, i.e. not declared by another parameter).
-func QueryPairs(q url.Values, name string, explode bool, exclude []string) ([][2]string, bool, error) {
-	if !explode {
-		vals, ok := q[name]
-		if !ok {
-			return nil, false, nil
-		}
-		if len(vals) != 1 {
-			return nil, true, syntaxErrorf("expected one value, got %d", len(vals))
-		}
-		items := strings.Split(vals[0], ",")
-		if len(items)%2 != 0 {
-			return nil, true, syntaxErrorf("record value %q has an odd number of items", vals[0])
-		}
-		var out [][2]string
-		for i := 0; i < len(items); i += 2 {
-			out = append(out, [2]string{items[i], items[i+1]})
-		}
-		return out, true, nil
-	}
-	var out [][2]string
+// QueryNames are the names of a query that an exploded object reads: its own properties, or
+// every name except those that belong to other parameters.
+type QueryNames struct {
+	names  []string
+	except bool
+}
+
+// OnlyNames reads the given names.
+func OnlyNames(names ...string) QueryNames { return QueryNames{names, false} }
+
+// ExceptNames reads all other names.
+func ExceptNames(names ...string) QueryNames { return QueryNames{names, true} }
+
+func (n QueryNames) takes(key string) bool { return slices.Contains(n.names, key) != n.except }
+
+// QueryObject returns the fields of an exploded object parameter (`k1=v1&k2=v2`); present is
+// false when the query has none. Every name must occur once.
+func QueryObject(q url.Values, names QueryNames) (url.Values, bool, error) {
+	out := url.Values{}
 	for _, k := range sortedKeys(q) {
-		skip := false
-		for _, e := range exclude {
-			if e == k {
-				skip = true
-			}
-		}
-		if skip {
+		if !names.takes(k) {
 			continue
 		}
-		vals := q[k]
-		if len(vals) != 1 {
-			return nil, true, syntaxErrorf("%s: expected one value, got %d", k, len(vals))
+		if len(q[k]) != 1 {
+			return nil, true, syntaxErrorf("%s: expected one value, got %d", k, len(q[k]))
 		}
-		out = append(out, [2]string{k, vals[0]})
+		out[k] = q[k]
 	}
 	return out, len(out) > 0, nil
 }
 
-// QueryRecord decodes a record query parameter.
-func QueryRecord[T any](q url.Values, name string, explode bool, exclude []string, tc TextCodec[T]) (map[string]T, bool, error) {
-	pairs, present, err := QueryPairs(q, name, explode, exclude)
-	if err != nil || !present {
+// QueryRecord decodes an exploded record parameter.
+func QueryRecord[T any](q url.Values, names QueryNames, tc TextCodec[T]) (map[string]T, bool, error) {
+	fields, present, err := QueryObject(q, names)
+	if err != nil {
 		return nil, present, err
 	}
-	m, err := pairsToMap(pairs, tc)
-	return m, true, err
+	out := make(map[string]T, len(fields))
+	for _, k := range sortedKeys(fields) {
+		if out[k], err = tc.parse(fields[k][0]); err != nil {
+			return nil, true, fmt.Errorf("%s: %w", k, err)
+		}
+	}
+	return out, present, nil
 }
 
-// QueryObject returns the fields of a flat object. Every key must occur exactly once.
-func QueryObject(rawQuery string, q url.Values, name string, explode bool, exclude []string) (url.Values, bool, error) {
-	var m map[string]string
-	var present bool
-	var err error
-	if explode {
-		m, present, err = QueryRecord(q, name, true, exclude, StringText)
-	} else {
-		m, present, err = DecodeQueryRecord(rawQuery, name, StringText)
-	}
+// DecodeQueryObject returns the fields of an object parameter that is not exploded
+// (`name=k1,v1,k2,v2`).
+func DecodeQueryObject(rawQuery, name string) (url.Values, bool, error) {
+	m, present, err := DecodeQueryRecord(rawQuery, name, StringText)
 	if err != nil || !present {
 		return nil, present, err
 	}
@@ -336,16 +323,6 @@ func objectFields(m map[string]string) url.Values {
 		fields.Set(key, value)
 	}
 	return fields
-}
-
-// PairValue finds a key in decoded pairs (model parameters).
-func PairValue(pairs [][2]string, key string) (string, bool) {
-	for _, p := range pairs {
-		if p[0] == key {
-			return p[1], true
-		}
-	}
-	return "", false
 }
 
 // RequireLiteralQuery checks literal query parameters written in a route (`/x?fixed=true{&p}`).
