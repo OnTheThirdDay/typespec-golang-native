@@ -26,3 +26,11 @@ op create(@path store: string, @query @maxValue(100) limit?: int32 = 10, @header
 
 @route("/stores/{store}/orders/{id}") @get
 op read(@path store: string, @path id: int32, @query verbose?: boolean = false): Order;
+
+model Node {
+  @minLength(1) @maxLength(16) name: string;
+  @maxItems(8) children?: Node[];
+}
+
+@route("/tree") @post
+op tree(@body root: Node): Node;
