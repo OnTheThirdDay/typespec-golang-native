@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"math/rand"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -369,5 +370,38 @@ func TestTimesAndDurationsAreNotChanged(t *testing.T) {
 	}
 	if f, err := Float32Text.Parse("3.4e38"); err != nil || math.IsInf(float64(f), 0) {
 		t.Errorf("float32 3.4e38: %v %v", f, err)
+	}
+}
+
+// DurationOf against the previous implementation (magnitude in uint64), at the extremes and at
+// random: the same components, and Std gives d back.
+func TestDurationOfComponents(t *testing.T) {
+	reference := func(d time.Duration) Duration {
+		var out Duration
+		m := uint64(d)
+		if d < 0 {
+			out.Negative = true
+			m = -m
+		}
+		out.Hours = int64(m / uint64(time.Hour))
+		m %= uint64(time.Hour)
+		out.Minutes = int64(m / uint64(time.Minute))
+		m %= uint64(time.Minute)
+		out.Seconds = int64(m / uint64(time.Second))
+		out.Nanoseconds = int64(m % uint64(time.Second))
+		return out
+	}
+	ds := []time.Duration{0, 1, -1, time.Second - 1, -time.Second + 1, time.Hour, -time.Hour, math.MaxInt64, math.MinInt64, math.MinInt64 + 1}
+	rnd := rand.New(rand.NewSource(4))
+	for range 100000 {
+		ds = append(ds, time.Duration(rnd.Uint64()))
+	}
+	for _, d := range ds {
+		if got, want := DurationOf(d), reference(d); got != want {
+			t.Fatalf("DurationOf(%d) = %+v, want %+v", int64(d), got, want)
+		}
+		if std, err := DurationOf(d).Std(); err != nil || std != d {
+			t.Fatalf("DurationOf(%d).Std() = %d, %v", int64(d), int64(std), err)
+		}
 	}
 }

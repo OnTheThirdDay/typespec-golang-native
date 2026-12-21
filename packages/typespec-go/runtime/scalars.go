@@ -365,19 +365,19 @@ type Duration struct {
 
 // DurationOf converts a time.Duration.
 func DurationOf(d time.Duration) Duration {
-	var out Duration
-	// The magnitude in uint64: negating the smallest time.Duration overflows int64.
-	m := uint64(d)
+	// Each component is split off before negating: Go's division truncates toward zero, so for a
+	// negative d every component is ≤ 0 and small enough to negate, even for the smallest
+	// time.Duration, whose own negation overflows.
+	out := Duration{
+		Hours:       int64(d / time.Hour),
+		Minutes:     int64(d % time.Hour / time.Minute),
+		Seconds:     int64(d % time.Minute / time.Second),
+		Nanoseconds: int64(d % time.Second),
+	}
 	if d < 0 {
 		out.Negative = true
-		m = -m
+		out.Hours, out.Minutes, out.Seconds, out.Nanoseconds = -out.Hours, -out.Minutes, -out.Seconds, -out.Nanoseconds
 	}
-	out.Hours = int64(m / uint64(time.Hour))
-	m %= uint64(time.Hour)
-	out.Minutes = int64(m / uint64(time.Minute))
-	m %= uint64(time.Minute)
-	out.Seconds = int64(m / uint64(time.Second))
-	out.Nanoseconds = int64(m % uint64(time.Second))
 	return out
 }
 
