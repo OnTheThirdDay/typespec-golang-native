@@ -19,6 +19,7 @@ const text = (s: any): string => s.toVerbatimString(false);
  */
 export function templateOf(es: PathElem[], prefixed: number[]): { segment: TemplateSegment; escaped?: string }[] | undefined {
   const elems = toElems(es);
+  if (!Templates.__default.NoEmptyLit(elems)) throw new Error("internal error: a URI template with empty literal text");
   const t = Templates.__default.TemplateOf(elems, _dafny.Set.fromElements(...prefixed.map((j) => new BigNumber(j))));
   if (t.is_None) return undefined;
   const texts = [...Templates.__default.SegmentTexts(elems).Elements];

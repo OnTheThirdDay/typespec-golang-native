@@ -5,17 +5,20 @@
  * RouteSpec's model of http.ServeMux. These tests compare that model with ServeMux itself:
  *  - Matches, on every path and pattern of up to three segments over a small alphabet;
  *  - Conflict, on every pair of those patterns and of the methods GET, HEAD and POST;
- *  - whole plans: random sets of operations, registered on a ServeMux and sent every request.
+ *  - whole plans: random sets of operations, registered on a ServeMux and sent every request;
+ *  - tsgo.MatchesRoute, the test of a plain template in a dispatcher (Server.PathTest), against
+ *    Matches on the path ServeMux reads (TemplateSpec.MuxPath), escapes included.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import dafny from "../src/verified/dafny.generated.js";
 import { type PatternSegment, patternOf, planRoutes, type RouteOp, type TemplateSegment } from "../src/verified/routes.js";
 import BigNumber from "bignumber.js";
+import { generateGoPackage, runGo } from "../src/testing/index.js";
 
-const { _dafny, RouteSpec, Routes } = dafny;
+const { _dafny, RouteSpec, Routes, TemplateSpec } = dafny;
 const str = (s: string): any => _dafny.Seq.UnicodeFromString(s);
 
 const verb = (v: string): any => (v === "GET" ? RouteSpec.Verb.create_Get() : v === "HEAD" ? RouteSpec.Verb.create_Head() : RouteSpec.Verb.create_Other(str(v)));
@@ -226,4 +229,81 @@ describe("the planner, through the glue", () => {
     const ops = Array.from({ length: 1500 }, (_, i) => op("GET", [lit(`r${i >> 1}`), i & 1 ? variable : lit("list")]));
     expect(planRoutes(ops)).toHaveLength(1500);
   });
+});
+
+const MATCHES_GO = `package gen
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"example.com/gen/tsgo"
+)
+
+func TestMatchesRoute(t *testing.T) {
+	var in struct{ Patterns, Paths []string }
+	b, err := os.ReadFile("input.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		t.Fatal(err)
+	}
+	out := make([]string, len(in.Patterns))
+	for i, p := range in.Patterns {
+		var sb strings.Builder
+		for _, path := range in.Paths {
+			if tsgo.MatchesRoute(path, p) {
+				sb.WriteByte('1')
+			} else {
+				sb.WriteByte('0')
+			}
+		}
+		out[i] = sb.String()
+	}
+	b, _ = json.Marshal(out)
+	if err := os.WriteFile("output.json", b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+`;
+
+describe("tsgo.MatchesRoute", () => {
+  it("matches as RouteSpec.Matches on the path ServeMux reads", async () => {
+    // Literal texts as ServeMux compares them (bytes), with their escaped form in the pattern.
+    const escaped: Record<string, string> = { a: "a", b: "b", "a b": "a%20b", "\u00c3\u00a9": "%C3%A9" };
+    const lits = Object.keys(escaped).map(lit);
+    const ts = sequences([...lits, variable], [...lits, variable, rest, lit("")], 3);
+    // As GoServerGenerator.muxPath prints them.
+    const mux = (t: TemplateSegment[]): string => {
+      let n = 0;
+      const p = patternOf(t);
+      return "/" + p.map((s, i) => (s.kind === "variable" ? `{p${n++}}` : s.kind === "rest" ? `{p${n++}...}` : s.text === "" && i === p.length - 1 ? "{$}" : escaped[s.text])).join("/");
+    };
+    const segs = ["a", "%61", "b", "c", "", "a%20b", "%C3%A9", "%c3%a9", "%25", "%zz"];
+    const raws = sequences(segs, segs, 3).map((p) => "/" + p.join("/"));
+    const { diagnostics, dir } = await generateGoPackage(`import "@typespec/http";\nusing Http;\n@service namespace S;\n@route("/x") op x(): void;\n`, "matchesroute");
+    expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message)).toEqual([]);
+    writeFileSync(join(dir, "input.json"), JSON.stringify({ Patterns: ts.map(mux), Paths: raws }));
+    writeFileSync(join(dir, "matches_test.go"), MATCHES_GO);
+    const r = runGo(dir, ["test", "-count=1", "."]);
+    expect(r.output).toMatch(/^ok/m);
+    const out: string[] = JSON.parse(readFileSync(join(dir, "output.json"), "utf8"));
+    const read = raws.map((raw) => TemplateSpec.__default.MuxPath(str(raw)));
+    const problems: string[] = [];
+    let compared = 0;
+    ts.forEach((t, i) => {
+      const pattern = dafnyPattern(t);
+      raws.forEach((raw, k) => {
+        if (read[k].is_None) return;
+        compared++;
+        const want = RouteSpec.__default.Matches(pattern, read[k].dtor_value);
+        if ((out[i][k] === "1") !== want) problems.push(`${mux(t)} ${raw}: Go ${out[i][k] === "1"}, model ${want}`);
+      });
+    });
+    expect(problems.slice(0, 20)).toEqual([]);
+    expect(compared).toBeGreaterThan(100_000);
+  }, 300_000);
 });

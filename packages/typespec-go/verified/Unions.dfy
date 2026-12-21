@@ -266,6 +266,30 @@ module Unions {
     OneLoopCorrect(os, skip, 0, 0, Spec.None, Spec.None);
   }
 
+  // The variants that generated code skips for the JSON value j: those whose kinds (Kinds) do
+  // not include the kind of j.
+  function Skips(ks: KindSets, vs: seq<Reader>, j: Json): seq<bool> {
+    seq(|vs|, i requires 0 <= i < |vs| => KindOf(j) !in KindsOf(ks, vs[i]))
+  }
+
+  // The choice of a variant for the skips that generated code computes. os: the outcome of
+  // trying each variant of union d on j, where a variant that does not decode j fails.
+  lemma UnionChoice(ds: seq<ReaderDecl>, codecs: Reads, d: nat, j: Json, depth: nat, os: seq<Outcome>)
+    requires AllKindsHold(ds, codecs) && d < |ds| && ds[d].AnyOf?
+    requires |os| == |ds[d].variants|
+    requires forall i | 0 <= i < |os| :: !Decodes(ds, codecs, ds[d].variants[i], j, depth) ==> os[i].Fails?
+    ensures MustChoose(os, DecodeUnion(os, Skips(Kinds(ds), ds[d].variants, j), 0, Spec.None, Spec.None))
+    ensures MustChooseOne(os, DecodeOneOf(os, Skips(Kinds(ds), ds[d].variants, j), 0, 0, Spec.None, Spec.None))
+  {
+    var vs := ds[d].variants;
+    var skip := Skips(Kinds(ds), vs, j);
+    forall i | 0 <= i < |os| && skip[i] ensures os[i].Fails? {
+      SkippedFails(ds, codecs, vs[i], j, depth);
+    }
+    ChooseCorrect(os, skip);
+    ChooseOneCorrect(os, skip);
+  }
+
   // ------------------------------------------------------------------ discriminators
 
   // What is known about the discriminator in every object of a type.

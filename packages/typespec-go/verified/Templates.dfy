@@ -687,4 +687,188 @@ module Templates {
       forall j | j in prefixed && j < |xs| && xs[j].Some? ensures Short(xs[j].value) { assert 0 <= j < 0 + |xs|; }
     }
   }
+
+  // ------------------------------------------------------------------ plain templates read by segment
+
+  // The parser of the emitter writes no empty literal text (src/server.ts).
+  predicate NoEmptyLit(es: seq<Elem>) {
+    forall i | 0 <= i < |es| && es[i].Lit? :: |es[i].text| > 0
+  }
+
+  // A variable of a plain template among the tokens after the leading slash: alone between
+  // slashes, required, and {x}, or {+x} at the very end.
+  predicate HoleOk(u: seq<Tok>, p: nat)
+    requires p < |u| && u[p].H?
+  {
+    && (p == 0 || u[p - 1] == C('/'))
+    && (p + 1 == |u| || u[p + 1] == C('/'))
+    && !u[p].v.optional
+    && (u[p].v.op.Simple? || (u[p].v.op.Reserved? && p + 1 == |u|))
+  }
+
+  lemma PlainHoles(u: seq<Tok>, prefixed: set<nat>, t: RouteSpec.Template)
+    requires ClassifyAll(SplitToks(u), prefixed) == Spec.Some(t) && RouteSpec.IsPlain(t)
+    ensures forall p | 0 <= p < |u| && u[p].H? :: HoleOk(u, p)
+    decreases |u|
+  {
+    if C('/') !in u {
+      SplitToksFree(u);
+      var s := Classify(u, prefixed, true);
+      assert [u][0] == u && [u][1..] == [];
+      assert s.Some? && t == [s.value];
+      assert t[0] == s.value;
+      forall p | 0 <= p < |u| && u[p].H? ensures HoleOk(u, p) {
+        assert u[p] in u;
+      }
+    } else {
+      var a, b := FirstSlash(u);
+      SplitToksFirst(a, b);
+      var segs := SplitToks(u);
+      assert segs == [a] + SplitToks(b);
+      assert segs[1..] == SplitToks(b);
+      var sa := Classify(a, prefixed, false);
+      var rest := ClassifyAll(SplitToks(b), prefixed);
+      assert sa.Some? && rest.Some? && t == [sa.value] + rest.value;
+      assert t[0] == sa.value;
+      forall i | 0 <= i < |rest.value| ensures !rest.value[i].TMixed? { assert rest.value[i] == t[i + 1]; }
+      PlainHoles(b, prefixed, rest.value);
+      forall p | 0 <= p < |u| && u[p].H? ensures HoleOk(u, p) {
+        if p < |a| {
+          assert u[p] == a[p] && a[p] in a;
+          assert u[1] == C('/');
+        } else if p == |a| {
+          assert u[p] == C('/');
+        } else {
+          var q := p - |a| - 1;
+          assert u[p] == b[q];
+          assert HoleOk(b, q);
+          if q == 0 { assert u[p - 1] == C('/'); } else { assert u[p - 1] == b[q - 1]; }
+          if q + 1 < |b| { assert u[p + 1] == b[q + 1]; }
+        }
+      }
+    }
+  }
+
+  lemma TokSplit(es: seq<Elem>, k: nat, j: nat)
+    requires k <= |es|
+    ensures Toks(es, j) == Toks(es[..k], j) + Toks(es[k..], j + Holes(es[..k]))
+    decreases k
+  {
+    if k == 0 {
+      assert es[..0] == [] && es[0..] == es;
+    } else {
+      var j1 := if es[0].Hole? then j + 1 else j;
+      TokSplit(es[1..], k - 1, j1);
+      assert es[1..][..k - 1] == es[..k][1..];
+      assert es[1..][k - 1..] == es[k..];
+      assert es[..k][0] == es[0];
+    }
+  }
+
+  // Where the variable es[k] is among the tokens, and what is next to it.
+  lemma HoleAt(es: seq<Elem>, k: nat) returns (p: nat)
+    requires k < |es| && es[k].Hole? && NoEmptyLit(es)
+    ensures p == |Toks(es[..k], 0)| && p < |Toks(es, 0)|
+    ensures Toks(es, 0)[p] == H(es[k].v, Holes(es[..k]))
+    ensures k > 0 && es[k - 1].Lit? ==> Toks(es, 0)[p - 1] == C(es[k - 1].text[|es[k - 1].text| - 1])
+    ensures k > 0 && es[k - 1].Hole? ==> Toks(es, 0)[p - 1].H?
+    ensures k + 1 < |es| ==> p + 1 < |Toks(es, 0)|
+    ensures k + 1 < |es| && es[k + 1].Lit? ==> Toks(es, 0)[p + 1] == C(es[k + 1].text[0])
+    ensures k + 1 < |es| && es[k + 1].Hole? ==> Toks(es, 0)[p + 1].H?
+  {
+    var ts := Toks(es, 0);
+    var h := Holes(es[..k]);
+    TokSplit(es, k, 0);
+    p := |Toks(es[..k], 0)|;
+    var after := Toks(es[k..], h);
+    assert es[k..][0] == es[k] && es[k..][1..] == es[k + 1..];
+    assert after == [H(es[k].v, h)] + Toks(es[k + 1..], h + 1);
+    assert ts == Toks(es[..k], 0) + after;
+    if k > 0 {
+      var pre := es[..k];
+      TokSplit(pre, k - 1, 0);
+      assert pre[..k - 1] == es[..k - 1] && pre[k - 1..] == [es[k - 1]];
+      var last := Toks([es[k - 1]], Holes(es[..k - 1]));
+      assert Toks(pre, 0) == Toks(es[..k - 1], 0) + last;
+      assert [es[k - 1]][1..] == [];
+      match es[k - 1]
+      case Lit(t) =>
+        assert last == Chars(t);
+        assert |t| > 0;
+        assert ts[p - 1] == last[|last| - 1];
+      case Hole(v) =>
+        assert last == [H(v, Holes(es[..k - 1]))];
+        assert ts[p - 1] == last[0];
+    }
+    if k + 1 < |es| {
+      var rest := es[k + 1..];
+      assert rest[0] == es[k + 1] && rest[1..] == es[k + 2..];
+      var nextToks := Toks(rest, h + 1);
+      assert ts[p + 1..] == nextToks;
+      match es[k + 1]
+      case Lit(t) =>
+        assert |t| > 0;
+        assert nextToks == Chars(t) + Toks(es[k + 2..], h + 1);
+        assert ts[p + 1] == nextToks[0];
+      case Hole(v) =>
+        assert nextToks[0] == H(v, h + 1);
+        assert ts[p + 1] == nextToks[0];
+    }
+  }
+
+  // The variables before es[k] come first among the tokens.
+  lemma HoleBefore(es: seq<Elem>, i: nat, k: nat)
+    requires i < k <= |es| && es[i].Hole?
+    ensures |Toks(es[..i], 0)| < |Toks(es[..k], 0)|
+  {
+    var pre := es[..k];
+    TokSplit(pre, i, 0);
+    assert pre[..i] == es[..i];
+    var mid := pre[i..];
+    assert mid[0] == es[i];
+    assert |Toks(mid, Holes(es[..i]))| > 0;
+  }
+
+  // The route of a plain template reads each variable from its segment: the generated server
+  // tests such a route with its ServeMux pattern (tsgo.MatchesRoute) and reads the variables by
+  // segment (Uris.SegmentCorrect), never with the regular expression of the template.
+  lemma PlainFills(es: seq<Elem>, prefixed: set<nat>, k: nat)
+    requires NoEmptyLit(es) && TemplateOf(es, prefixed).Some? && RouteSpec.IsPlain(TemplateOf(es, prefixed).value)
+    requires k < |es| && es[k].Hole?
+    ensures Uris.FillsSegments(es, k)
+  {
+    var t := TemplateOf(es, prefixed).value;
+    var ts := Toks(es, 0);
+    var p := HoleAt(es, k);
+    if ts[0] != C('/') {
+      assert SplitToks(ts)[0] == [ts[0]] + SplitToks(ts[1..])[0];
+    }
+    var u := ts[1..];
+    assert ts == [] + [C('/')] + u;
+    SplitToksFirst([], u);
+    assert SplitToks(ts)[1..] == SplitToks(u);
+    PlainHoles(u, prefixed, t);
+    assert p > 0 by { if p == 0 { assert ts[0].H?; } }
+    assert HoleOk(u, p - 1) by { assert u[p - 1] == ts[p]; }
+    // es[0] is literal text that starts with a slash.
+    assert es[0].Lit? && "/" <= es[0].text by {
+      TokSplit(es, 1, 0);
+      assert es[..1] == [es[0]] && [es[0]][1..] == [];
+      if es[0].Hole? { assert ts[0].H?; }
+      else { assert ts[0] == C(es[0].text[0]); }
+    }
+    assert k > 0 by { if k == 0 { assert ts[p].H? && p > 0; assert |Toks(es[..0], 0)| == 0; } }
+    // The text before es[k] ends with a slash.
+    assert ts[p - 1] == C('/') by { if p - 1 > 0 { assert ts[p - 1] == u[p - 2]; } }
+    // The text after es[k] starts with a slash, and only a final {+x} is not {x}.
+    if k + 1 < |es| {
+      assert u[p] == ts[p + 1];
+    }
+    forall i | 0 <= i < k && es[i].Hole? ensures es[i].v.op.Simple? && !es[i].v.optional {
+      var q := HoleAt(es, i);
+      HoleBefore(es, i, k);
+      assert u[q - 1] == ts[q] by { assert q > 0 by { if q == 0 { assert ts[0].H?; } } }
+      assert HoleOk(u, q - 1);
+    }
+  }
 }

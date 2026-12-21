@@ -5,7 +5,10 @@
  * UnionSpec's models of the runtime and of the generated methods. These tests compare the models
  * with real Go:
  *  - tsgo.DecodeUnion and tsgo.DecodeOneOfUnion, on every sequence of up to five outcomes;
- *  - the generated UnmarshalJSON and MarshalJSON, for a variant of every layout.
+ *  - the generated UnmarshalJSON and MarshalJSON, for a variant of every layout;
+ *  - the kinds of the variants of generated unions: a variant skipped because of the kind of a
+ *    value would not have decoded it (the assumptions AllKindsHold, and that a variant that does
+ *    not decode fails, of Unions.UnionChoice).
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -419,4 +422,118 @@ describe("the union planner, through the glue", () => {
     expect(cyclic.cyclic).toEqual(["a", "b", "c"]);
     expect(cyclic.kinds({ kind: "named", decl: "c" })).toEqual(["string", "bool", "null"]);
   });
+});
+
+// ------------------------------------------------------------------------- the kinds of variants
+
+const KINDS_SPEC = `import "@typespec/http";
+using Http;
+@service namespace S;
+model M { a: string; b?: int32; }
+model N { kind: "n"; x: int32; }
+model O { a?: string; }
+enum E { a, b }
+enum NumE { one: 1, two: 2 }
+scalar Code extends string;
+scalar Small extends int8;
+union Basics { s: string, i: int32, b: boolean, m: M, arr: int32[], rec: Record<string>, n: null }
+union Numbers { f: float32, d: float64, l: int64, sf: safeint, dm: decimal, u8: uint8, sm: Small, big: integer }
+union Texts { dt: utcDateTime, date: plainDate, t: plainTime, dur: duration, by: bytes, url: url, off: offsetDateTime }
+union Literals { e: E, ne: NumE, x: "x", one: 1, yes: true, c: Code }
+union Nested { inner: Basics, n: N, tuple: [string, int32], ms: M[], rm: Record<M>, o: O, nums: Numbers }
+union Optionals { s: string | null, m: M | null, arr: string[] | null }
+model Holder { basics: Basics; numbers: Numbers; texts: Texts; literals: Literals; nested: Nested; optionals: Optionals; }
+@route("/h") op get(): Holder;
+`;
+
+/** JSON values of every kind, among them values that some variant decodes. */
+const SAMPLES = [
+  "null",
+  "true", "false",
+  "0", "1", "-1", "2", "1.5", "1e3", "128", "9007199254740993",
+  `""`, `"x"`, `"n"`, `"a"`, `"1"`, `"1.5"`, `"true"`, `"null"`, `"2024-01-02T03:04:05Z"`, `"2024-01-02T03:04:05+01:00"`, `"2024-01-02"`,
+  `"03:04:05"`, `"PT1S"`, `"AAEC"`, `"https://example.com"`,
+  "[]", `["x", 1]`, "[1]", `[{"a":"x"}]`, `["x"]`,
+  "{}", `{"a":"x"}`, `{"kind":"n","x":1}`, `{"k":{"a":"x"}}`, `{"k":"v"}`,
+];
+
+describe("the kinds of the variants of generated unions", () => {
+  it("skip only variants that would not decode the value", async () => {
+    const { diagnostics, dir } = await generateGoPackage(KINDS_SPEC, "union-kinds");
+    expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message)).toEqual([]);
+    // Every variant of every DecodeUnion and DecodeOneOfUnion: its kinds and its decoder.
+    const variant = /\{Name: "([^"]*)",(?: Label: "[^"]*",)?(?: Types: \[\]string\{[^}]*\},)? Kinds: \[\]tsgo\.JSONKind\{([^}]*)\}[^\n]*Try: func\(b \[\]byte\) \(func\(\), bool, error\) \{\n\s*val, err := (.+)\.Decode\(b\)\n/g;
+    const go = readFileSync(join(dir, "models.go"), "utf8");
+    const found = [...go.matchAll(variant)].map((m) => ({ name: m[1], kinds: m[2], decoder: m[3] }));
+    const tried = (go.match(/Try: func\(b \[\]byte\)/g) ?? []).length;
+    // Variants without kinds (nil: they read every kind) are tried for every value.
+    const untyped = (go.match(/\{Name: "[^"]*",(?: Label: "[^"]*",)?(?: Types: \[\]string\{[^}]*\},)?(?: Kinds: nil,)? Try:/g) ?? []).length;
+    expect(found.length + untyped).toBe(tried);
+    expect(found.length).toBeGreaterThan(30);
+    const test = `package gen
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+
+	"example.com/gen/tsgo"
+)
+
+var variants = []struct {
+	name   string
+	kinds  []tsgo.JSONKind
+	decode func([]byte) error
+}{
+${found.map((v) => `\t{${JSON.stringify(v.name)}, []tsgo.JSONKind{${v.kinds}}, func(b []byte) error { _, err := ${v.decoder}.Decode(b); return err }},`).join("\n")}
+}
+
+func TestKinds(t *testing.T) {
+	var samples []string
+	b, err := os.ReadFile("samples.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &samples); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		Problems []string
+		Skipped  int
+		Decoded  int
+	}
+	var r result
+	for _, v := range variants {
+		for _, s := range samples {
+			k := tsgo.ProbeJSONKind([]byte(s))
+			in := false
+			for _, x := range v.kinds {
+				in = in || x == k
+			}
+			err := v.decode([]byte(s))
+			if !in {
+				r.Skipped++
+				if err == nil {
+					r.Problems = append(r.Problems, v.name+" decodes "+s+" of kind "+k.String())
+				}
+			} else if err == nil {
+				r.Decoded++
+			}
+		}
+	}
+	b, _ = json.Marshal(r)
+	if err := os.WriteFile("kinds.json", b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+`;
+    writeFileSync(join(dir, "samples.json"), JSON.stringify(SAMPLES));
+    writeFileSync(join(dir, "kinds_test.go"), test);
+    const r = runGo(dir, ["test", "-count=1", "-run", "TestKinds", "."]);
+    expect(r.output).toMatch(/^ok/m);
+    const out = JSON.parse(readFileSync(join(dir, "kinds.json"), "utf8"));
+    expect(out.Problems ?? []).toEqual([]);
+    expect(out.Skipped).toBeGreaterThan(500);
+    expect(out.Decoded).toBeGreaterThan(found.length);
+  }, 300_000);
 });

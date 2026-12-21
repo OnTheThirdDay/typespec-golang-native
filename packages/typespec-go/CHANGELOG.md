@@ -8,6 +8,27 @@ Changes that affect generated code are called out, because regenerating with a n
 change the generated Go API, its wire behaviour or its runtime. Packages that share declarations
 (`export-contract`, `external`) must be regenerated with the same version.
 
+## [Unreleased]
+
+### Changed
+
+- The routing of a whole server is proven from the URI templates of its operations to the
+  operation that answers a request, with the tests that the generator prints
+  ([verified/README.md](verified/README.md)). The proof no longer assumes that these tests are
+  consistent with the `ServeMux` patterns. Generated code is unchanged.
+- Validation is proven from the declared patterns to the reports of whole values, with the
+  regular expressions as generated code holds them, and the choice of a union variant with the
+  variants that generated code skips. The assumptions that remain are listed in
+  [verified/README.md](verified/README.md).
+- The axioms of the proofs are shown not to contradict each other.
+- The proofs also pass with the nightly build of Dafny, which fixes the soundness bug of automatic
+  induction. A few quantified variables now have their types written out, which both versions
+  need.
+- New tests compare `tsgo.MatchesRoute` with the route model, and check that every variant of a
+  generated union is skipped only for values it would not decode.
+- New fuzz tests check the header readers and writers against the proven properties, and the
+  safety of request and response streams.
+
 ## [0.4.0] - 2026-12-21
 
 ### Changed

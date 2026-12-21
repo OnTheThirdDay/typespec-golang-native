@@ -382,7 +382,7 @@ module Validate {
 
   // The hypothesis SameValues is not empty: every choice of sites has such values.
   lemma SameValuesExist(sites: seq<Site>)
-    ensures exists view, json :: SameValues(sites, view, json)
+    ensures exists view: (nat, Val) -> GoModel.GoValue, json: (nat, Val) -> Spec.Value :: SameValues(sites, view, json)
   {
     Spec.RoundMonotone(true, 0.0, 0.0);
     forall f32: bool ensures Spec.RoundBinary(f32, 0.0).Fin? { Spec.RoundOverflow(f32, 0.0); }

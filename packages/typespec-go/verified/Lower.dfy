@@ -354,8 +354,24 @@ module Lower {
     ensures ReportsAll(IntBoundChecks(k, s, text, b), g, re) == ReportIf(Exact, c, s, v, m)
   {
     var checks := IntBoundChecks(k, s, text, b);
-    if IntVacuous(k, s, b) { VacuousHolds(k, s, b, g.x); }
-    if |checks| == 1 { ReportsSingle(checks[0], g, re); }
+    if IntVacuous(k, s, b) {
+      VacuousHolds(k, s, b, g.x);
+    } else if b == b.Floor as real && Lo(k) <= b.Floor <= Hi(k) {
+      assert checks == [CIntBound(k, IsMaxSlot(s), IsExclusiveSlot(s), b.Floor, s)];
+      IntCheckPart(k, c, s, text, b, g, v, re, m);
+    } else {
+      ReportsSingle(checks[0], g, re);
+    }
+  }
+
+  // An integer bound of the type is one comparison, inclusive or exclusive as declared.
+  lemma IntCheckPart(k: IntKind, c: Constraints, s: Slot, text: string, b: real, g: GoValue, v: Value, re: GoMatcher, m: Matcher)
+    requires WellFormed(c) && IsBoundSlot(s) && BoundOf(c, s) == Some(text) && ParseDecimal(text) == Some(b)
+    requires WellTyped(GoInt(k), g) && Encodes(GoInt(k), g, v) && s in DeclaredSlots(c)
+    requires !IntVacuous(k, s, b) && b == b.Floor as real && Lo(k) <= b.Floor <= Hi(k)
+    ensures ReportsAll([CIntBound(k, IsMaxSlot(s), IsExclusiveSlot(s), b.Floor, s)], g, re) == ReportIf(Exact, c, s, v, m)
+  {
+    ReportsSingle(CIntBound(k, IsMaxSlot(s), IsExclusiveSlot(s), b.Floor, s), g, re);
   }
 
   lemma FloatBoundPart(f32: bool, c: Constraints, s: Slot, text: string, b: real, g: GoValue, v: Value, re: GoMatcher, m: Matcher)

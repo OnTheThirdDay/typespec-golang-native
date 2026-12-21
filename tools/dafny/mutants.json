@@ -1,8 +1,8 @@
 [
-  { "file": "Lower.dfy", "name": "an exclusive integer bound checked as inclusive", "old": "[CIntBound(k, IsMaxSlot(s), IsExclusiveSlot(s), b.Floor, s)]", "new": "[CIntBound(k, IsMaxSlot(s), false, b.Floor, s)]" },
+  { "file": "Lower.dfy", "name": "an exclusive integer bound checked as inclusive", "old": "Hi(k) then\n      [CIntBound(k, IsMaxSlot(s), IsExclusiveSlot(s), b.Floor, s)]", "new": "Hi(k) then\n      [CIntBound(k, IsMaxSlot(s), false, b.Floor, s)]" },
   { "file": "Lower.dfy", "name": "a float32 bound compared in float64", "old": "[CFloatBound(f32, IsMaxSlot(s), IsExclusiveSlot(s), text, s)]", "new": "[CFloatBound(false, IsMaxSlot(s), IsExclusiveSlot(s), text, s)]" },
   { "file": "Lower.dfy", "name": "an off-by-one when dropping bounds every value satisfies", "old": "case ExclusiveMinimum => b < Lo(k) as real", "new": "case ExclusiveMinimum => b <= Lo(k) as real" },
-  { "file": "Lower.dfy", "name": "a non-integer bound rounded down", "old": "else if b == b.Floor as real && Lo(k)", "new": "else if Lo(k)" },
+  { "file": "Lower.dfy", "name": "a non-integer bound rounded down", "old": "else if b == b.Floor as real && Lo(k) <= b.Floor <= Hi(k) then", "new": "else if Lo(k) <= b.Floor <= Hi(k) then" },
   { "file": "Lower.dfy", "name": "a dropped pattern", "old": "[CPattern(ps[0])] + PatternChecks(ps[1..])", "new": "[CPattern(ps[0])]" },
   { "file": "Lower.dfy", "name": "maxLength checked as minLength", "old": "    + (if c.maxLength.Some? then [CMaxLength(c.maxLength.value)] else [])\n    + PatternChecks(c.patterns)", "new": "    + (if c.maxLength.Some? then [CMinLength(c.maxLength.value)] else [])\n    + PatternChecks(c.patterns)" },
   { "file": "Merge.dfy", "name": "the looser of two merged bounds", "old": "else if ParseDecimal(b.value).value < ParseDecimal(a.value).value then a", "new": "else if ParseDecimal(a.value).value < ParseDecimal(b.value).value then a" },
@@ -144,5 +144,11 @@
   {"file": "RegexText.dfy", "name": "a negated class printed without its caret", "old": "\"[\" + (if n then \"^\" else \"\") + ClassItems(rs) + \"]\"", "new": "\"[\" + ClassItems(rs) + \"]\""},
   {"file": "RegexTextSpec.dfy", "proof": "RegexText.dfy", "name": "the model reads \\x{...} in decimal", "old": "ReadHex(s[1..], acc * 16 + HexValue(s[0]).value, digits + 1)", "new": "ReadHex(s[1..], acc * 10 + HexValue(s[0]).value, digits + 1)"},
   {"file": "RegexTextSpec.dfy", "proof": "RegexText.dfy", "name": "the model reads \\d as \\D", "old": "else if s[1] == 'd' then Spec.Some(Read(GDigit(false), s[2..]))", "new": "else if s[1] == 'd' then Spec.Some(Read(GDigit(true), s[2..]))"},
-  {"file": "RegexTextSpec.dfy", "proof": "RegexText.dfy", "name": "the model keeps alternations of one branch", "old": "function Alternate(rs: seq<Go>): Go { if |rs| == 1 then rs[0] else GAlt(rs) }", "new": "function Alternate(rs: seq<Go>): Go { GAlt(rs) }"}
+  {"file": "RegexTextSpec.dfy", "proof": "RegexText.dfy", "name": "the model keeps alternations of one branch", "old": "function Alternate(rs: seq<Go>): Go { if |rs| == 1 then rs[0] else GAlt(rs) }", "new": "function Alternate(rs: seq<Go>): Go { GAlt(rs) }"},
+  {"file": "Server.dfy", "name": "an operation without conditions refused when its conditions are not met", "old": "(ds[i].conditions == 0 || ok(i))", "new": "ok(i)"},
+  {"file": "Server.dfy", "name": "the only operation of a route run untested though it does not accept every request", "old": "if Routes.Direct(ops, r) then", "new": "if |r.ops| == 1 then"},
+  {"file": "Server.dfy", "name": "the regular expression of a template taken to accept every path", "old": "else exists texts :: UriSpec.Reads(Uris.Plan(d.es).value, raw, texts)", "new": "else true"},
+  {"file": "Templates.dfy", "name": "a template with empty literal text read by segment", "old": "forall i | 0 <= i < |es| && es[i].Lit? :: |es[i].text| > 0", "new": "forall i | 0 <= i < |es| && es[i].Lit? :: |es[i].text| >= 0"},
+  {"file": "Checks.dfy", "name": "the printed regular expression matches what the pattern does not", "old": "g.Some? && GoTest(g.value, s)", "new": "g.Some? && !GoTest(g.value, s)"},
+  {"file": "Unions.dfy", "name": "generated code skips the variants whose kinds include the value", "old": "=> KindOf(j) !in KindsOf(ks, vs[i]))", "new": "=> KindOf(j) in KindsOf(ks, vs[i]))"}
 ]

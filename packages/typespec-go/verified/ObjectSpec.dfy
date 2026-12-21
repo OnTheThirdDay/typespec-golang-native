@@ -66,7 +66,7 @@ module ObjectSpec {
   // What the proofs take as given about the codecs of leaves and about writing maps.
   ghost predicate Lawful(env: Env) {
     // a leaf that was read can be written, reads the same again, and is null only if it was
-    (forall n, j :: env.dec(n, j).Some? ==>
+    (forall n: nat, j: Json :: env.dec(n, j).Some? ==>
       var v := env.dec(n, j).value;
       env.enc(n, v).Some? && env.dec(n, env.enc(n, v).value) == env.dec(n, j)
       && (env.enc(n, v).value.JNull? <==> j.JNull?))

@@ -259,7 +259,7 @@ module Values {
         MaxSafeIs();
       case Decimal128 =>
         if Accepts(Dec128, g) {
-          var c, n, exp :| Parts(g.y, c, n, exp) && Dec128Accepts(n, exp);
+          var c: nat, n: nat, exp: int :| Parts(g.y, c, n, exp) && Dec128Accepts(n, exp);
           Decimal128Exact(g.y, c, n, exp);
         }
         if IsDecimal128(g.y) {

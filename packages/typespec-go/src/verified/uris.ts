@@ -79,11 +79,6 @@ export function blends(v: PathVar): boolean {
   return Uris.__default.Blends(toVar(v));
 }
 
-/** Whether the variable at index k is read by the index of its segment (Uris.FillsSegments). */
-export function fillsSegments(es: PathElem[], k: number): boolean {
-  return Uris.__default.FillsSegments(toElems(es), nat(k));
-}
-
 /** The index of the segment, after the leading slash, at which element k starts (Uris.SegmentIndex). */
 export function segmentIndex(es: PathElem[], k: number): number {
   return Uris.__default.SegmentIndex(toElems(es), nat(k)).toNumber();

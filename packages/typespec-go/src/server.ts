@@ -27,7 +27,7 @@ import { type HandlerParam, type HandlerStep, planHandler } from "./verified/han
 import { type PatternSegment, patternOf, planRoutes, type TemplateSegment } from "./verified/routes.js";
 import { printMemberDefaults, printValueDefaults } from "./defaults.js";
 import { templateOf } from "./verified/templates.js";
-import { type PathElem, type QueryReader, blends, fillsSegments, namesFor, pathParts, planPath, segmentIndex, sharedNames, type UriOp } from "./verified/uris.js";
+import { type PathElem, type QueryReader, blends, namesFor, pathParts, planPath, segmentIndex, sharedNames, type UriOp } from "./verified/uris.js";
 import { isRecord, printNames, printPath, shapeOf, textChars } from "./uris.js";
 import { Code, docComment, goRawString, goString } from "./gowriter.js";
 import { createDiagnostic } from "./lib.js";
@@ -364,7 +364,10 @@ export class GoServerGenerator {
       return segment;
     });
     const variables = elems.flatMap((e, k) => ("lit" in e ? [] : [{ ...e, k }]));
-    const complex = template.some((x) => x.kind === "mixed") || !variables.every((v) => fillsSegments(elems, v.k));
+    // A plain template is tested with its ServeMux pattern and reads each variable from its
+    // segment (Templates.PlainFills); the others are tested and read with their regular
+    // expression. Server.ServerRoutes proves the routing of these tests.
+    const complex = template.some((x) => x.kind === "mixed");
     const parts = planPath(elems);
     if (!parts) {
       this.unsupported(op.operation, `the variables of the path ${path} cannot be told apart: different values have the same path. Separate them with a character that their values cannot contain, such as '/'`);
@@ -687,6 +690,9 @@ export class GoServerGenerator {
     if (this.plan) return this.plan;
     const routes = planRoutes(
       this.ops.map((o) => {
+        // conditions counts the tests that the dispatcher prints after routeTest: one per literal
+        // query value, and for @sharedRoute one for Accept and one for Content-Type. With none,
+        // the operation accepts every request of its path (Server.Acc).
         const negotiation = this.siblings(o).length ? Number(!!o.acceptLiteral) + Number(!!o.body) : 0;
         return { verb: o.op.verb.toUpperCase(), template: o.route.template, conditions: o.route.literalQuery.length + negotiation };
       }),

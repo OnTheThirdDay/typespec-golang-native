@@ -77,6 +77,8 @@ module Scalars {
   {
     reveal Nanos();
     var n := v.Floor * 1_000_000_000;
+    assert v == v.Floor as real;
+    assert n as real == v.Floor as real * 1_000_000_000.0;
     assert Nanos(v) == n as real;
   }
 

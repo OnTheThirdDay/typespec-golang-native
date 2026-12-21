@@ -12,6 +12,9 @@
 // induction Dafny adds on its own, but not an {:induction ...} attribute: without the attribute
 // and with that option, or with {:induction false}, R is correctly refused. tools/dafny/dafny.mjs
 // therefore refuses any {:induction ...} attribute in the proofs.
+//
+// Reported as dafny-lang/dafny#6553 and fixed by dafny-lang/dafny#6367, which is not yet in a
+// release: the nightly build of 2026-12-20 refuses R (6 verified, 1 error).
 
 datatype Option<T> = None | Some(value: T)
 datatype Read<T> = Absent | Value(v: T) | Error

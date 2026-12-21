@@ -67,6 +67,10 @@ Go's `regexp/syntax` reads that text.
 - `TranslatedText`: so the text in the generated code compiles, and matches exactly the strings
   that the declared pattern matches.
 
+`Checks.LowerFromText` and `Checks.ValidationFromText` join these with the theorems about
+validation. Their regular expression is the one in the generated code: the printed text, as Go
+reads it. So validation is proven from the declared patterns, with no assumption about them.
+
 **Validation of whole values.** `Validate` generates the body of every `ValidateWith` method: which
 fields, items, entries and variants it visits, under which path, and what it leaves out because
 nothing there can be violated. `Validate.ValidationCorrect` states the following. Take:
@@ -122,6 +126,18 @@ tests (`RouteSpec.Consistent`):
 `ServeMux` reads a segment `%2F` as a trailing slash, so it would pick the pattern of another
 path. The generated server answers 404 for such a path before any operation runs
 (`tsgo.Routable`).
+
+**The routing of a whole server.** `Server.ServerRoutes` joins the theorems above. It takes the
+tests that the generator prints for each operation (`Server.PathTest`: `tsgo.MatchesRoute` with
+the pattern of a plain template, the regular expression of the others, then the operation's
+further conditions) and proves what `Routes.PlanCorrect` assumes of them. So, for every server
+that the generator plans and every request that `tsgo.Routable` lets through, the handler of the
+route that `ServeMux` picks runs the operation that `RouteSpec.MustAnswer` names. Nothing is
+assumed about the tests.
+
+`Templates.PlainFills`: each variable of a plain template is alone in its segment, so the
+generator reads it by the index of its segment, and decides which test to print from the
+segments alone.
 
 **Handlers.** `Handler.Plan` gives the steps of the HTTP handler of an operation, in order.
 `Handler.HandlerCorrect`: for every operation and every request, the steps do exactly what
@@ -184,6 +200,9 @@ Which variant is chosen. These theorems are about the models of `tsgo.DecodeUnio
   else the first valid one, else the first that decodes. If none decodes, it is an error.
 - `ChooseOneCorrect`: with `@oneOf`, a value that several variants accept is an error, and a value
   that exactly one accepts gives that one.
+- `UnionChoice` joins both with `SkippedFails`: they hold for the variants that generated code
+  skips because of the kind of the value. It takes as given only that a variant that does not
+  decode the value fails.
 
 How the discriminator of each variant is written and read (`PlanOf`):
 
@@ -291,7 +310,9 @@ IEEE rounding is axiomatised, not defined: `Spec.RoundBinary` with three facts.
 - `RoundIdempotent`: rounding a value already in the type returns it.
 
 `runtime/gomodel_test.go` checks the overflow thresholds and the rounding of Go constants and
-decoded numbers against Go.
+decoded numbers against Go. `Consistency.dfy` shows that the four facts cannot contradict each
+other: a function that satisfies all of them exists. `dafny audit` lists these and
+`ScalarSpec.ExactText`, a predicate with no facts, as the only axioms of the proofs.
 
 ### Bugs the proofs found
 
@@ -424,6 +445,9 @@ still passes.
 | `Params.dfy` | The proofs. | No: proven. |
 | `TemplateSpec.dfy` | How `ServeMux` sees the path of a request (`MuxPath`), and the paths a template can write (`Loose`, `Prefixed`, `Writable`). | Yes: specification, and model of `ServeMux`. |
 | `Templates.dfy` | The segments of a template (`TemplateOf`) and the proofs. | No: proven. |
+| `Server.dfy` | The tests that the generator prints for routes (`PathTest`), and the proof that a whole server routes as specified (`ServerRoutes`). | `PathTest` is trusted: it must match `GoServerGenerator.routeTest`. The rest is proven. |
+| `Checks.dfy` | The regular expressions of generated code as Go reads their text (`Printed`), and the theorems about validation joined with those about patterns. | `Printed` is trusted: it must match how the emitter uses the printed text. The rest is proven. |
+| `Consistency.dfy` | A model of the axioms of IEEE rounding. | No: proven. |
 | `RegexTextSpec.dfy` | How Go's `regexp/syntax` reads the text of an expression (`GoReads`). | Yes: model of Go's parser. |
 | `RegexText.dfy` | The printer (`Print`) and the proofs. | No: proven. |
 | `../src/verified/dafny.generated.ts` | The modules above compiled to JavaScript, with the Dafny runtime. Generated; do not edit. | Dafny's compiler. |
@@ -441,16 +465,40 @@ still passes.
 The trusted parts are these:
 
 - the specification;
-- the models of the runtime helpers, UTF-8, JSON, the generated statements, unions, regular
-  expressions and Go's parser of them, `ServeMux`, the readers of paths, queries, headers,
+- the models of the runtime helpers, UTF-8, JSON, the generated statements and route tests,
+  unions, regular expressions and Go's parser of them, `ServeMux`, the readers of paths, queries, headers,
   cookies and forms, and the codecs of numbers;
 - the glue and the printers;
 - the Dafny toolchain. Dafny 4.11's automatic induction for lemmas has proven a false lemma
   (`tools/dafny/induction-unsound.dfy` proves `false` with it). The proofs turn it off
   (`manual-lemma-induction` in `dfyconfig.toml`) and write out every induction step;
   `tools/dafny/dafny.mjs` refuses an `{:induction ...}` attribute, which would ask for it again.
+  The bug is fixed in Dafny's development version (dafny-lang/dafny#6367, not yet released). The
+  proofs also pass with its nightly build of 2026-12-20, where the false lemma is refused.
 
 Each piece is small and mirrors the code it describes, so it can be checked by reading.
+
+### What the theorems assume
+
+The theorems are joined where one proves what another assumes (`Server.ServerRoutes`,
+`Checks.ValidationFromText`, `Unions.UnionChoice`). These assumptions remain. Each one is about
+code outside the proven generators, and each one is tested:
+
+| Assumption | Where | What it says | Tested by |
+|---|---|---|---|
+| The parser of patterns | `Checks`, `Regex` (`parse`) | `src/regex.ts` reads a pattern as ECMAScript does. | `test/regex.test.ts` |
+| `Lawful(env)` | `Objects.RoundTrip`, `ReadBack` | The codec of a scalar, enum or union inside a model reads back what it wrote, and writes null only for null. `LawsHold` shows these can hold together. | `test/objects.test.ts`, `test/scalars.test.ts` |
+| A default decodes to its pattern | `Defaults.DefaultsCorrect` (`Matches(dec(n), defaults[n])`) | The JSON of a default value decodes to the value `DefaultsSpec.Pattern` describes. | `test/defaults.test.ts` |
+| `AllKindsHold(ds, codecs)` | `Unions.SkippedFails`, `UnionChoice` | A codec reads only JSON values of the kinds it is declared with. | `test/unions.test.ts` |
+| A variant that does not decode fails | `Unions.UnionChoice` | The outcome of trying a variant agrees with `UnionSpec.Decodes`. | `test/unions.test.ts` |
+| `ExactText` | `ScalarSpec` | The runtime reads exactly the numbers within its limits of digits and exponent, and refuses the others. | `test/scalars.test.ts` |
+| IEEE rounding | `Spec.RoundBinary` | The four facts hold of float32 and float64 (`Consistency.dfy`: they cannot contradict each other). | `runtime/gomodel_test.go` |
+| How ServeMux reads a path | `TemplateSpec.MuxPath`, `NoSlashSegment` | The segments it matches, each unescaped; `tsgo.Routable` refuses `%2F`. | `test/routes.test.ts`, `test/templates.test.ts` |
+
+The other hypotheses of the theorems are checked by the emitter before it uses a result: a plan
+was found (`Plan(...).Some?`, `Lower(...).Ok?`, `Rank(...).Some?`), or the input is well formed
+(`Handler.WellFormed`, `Templates.NoEmptyLit`). When one does not hold, the emitter reports a
+diagnostic or stops with an internal error; it never generates code from it.
 
 ## What is not proven (yet)
 
@@ -508,7 +556,9 @@ sits outside them:
 - `test/validation.test.ts` generates Go for random declarations and compares what it reports for
   random values with `ValidateSpec.DeclFindings`: the paths and their order.
 - `test/routes.test.ts` compares `RouteSpec` with the real `ServeMux`: every small pattern against
-  every small path, every pair of patterns for conflicts, and random plans with every request.
+  every small path, every pair of patterns for conflicts, and random plans with every request. It
+  also compares `tsgo.MatchesRoute`, the test of a plain template, with `RouteSpec.Matches` on
+  every small plain template and escaped path.
 - `test/regex.test.ts` runs thousands of patterns on every short string with three engines: the
   JavaScript engine, `RegexSpec.EcmaTest`, and Go's `regexp` with the printed translation.
 - `test/handler.test.ts` sends requests to generated handlers for every combination of outcomes
@@ -521,7 +571,9 @@ sits outside them:
   values and compares the results with `DefaultsSpec.RunMethod`.
 - `test/unions.test.ts` compares `UnionSpec` with Go: `tsgo.DecodeUnion` and
   `tsgo.DecodeOneOfUnion` for every sequence of up to five outcomes, and generated `UnmarshalJSON`
-  and `MarshalJSON` methods for a variant of every layout.
+  and `MarshalJSON` methods for a variant of every layout. It also decodes JSON values of every
+  kind with the codec of every variant of generated unions: a value of a kind that the variant
+  does not declare never decodes, so a variant is skipped only where it would fail.
 - `test/uris.test.ts` compares `UriSpec.Expand` with the examples of RFC 6570, sends the
   expansions of random templates to generated servers and compares the bound values with the
   model, compares thousands of raw reads with `Receive`, and checks the owners of query names.
@@ -540,6 +592,17 @@ sits outside them:
 - `test/regex-text.test.ts` compares `RegexTextSpec.GoReads` with Go: for random texts in and
   around the syntax it reads, Go must match the same strings as the model's expression, and
   compile it within `GoCompiles`.
+- `runtime/paramfuzz_test.go` checks the properties of `ParamSpec` on the Go code: what
+  `FormatHeaderArray` writes reads back, and it refuses exactly the items a list cannot carry;
+  the items of a list header do not depend on how its lines are split; `SetResponseHeader`
+  refuses exactly the values that would not arrive as they are.
+- `runtime/streamfuzz_test.go` checks the safety of streams on the Go code, against a reference:
+  the application gets only the items of a JSON Lines body that decoded and passed their checks,
+  in order, up to the first failure, which ends them and which the handler reports however much
+  of the body it read; a response stream writes only items that encoded, in order, writes its
+  status once, and a failure after the status aborts the connection instead of ending the
+  response as if it were complete.
+- The seeds of these fuzz tests run with every `go test`; `go test -fuzz=<name>` searches further.
 - The emitter tests check the printers and everything not yet verified.
 
 ## Working on it
