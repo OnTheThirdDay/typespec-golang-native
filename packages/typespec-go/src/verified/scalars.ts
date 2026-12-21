@@ -74,18 +74,24 @@ function intKind(k: any): IntKind {
   return found;
 }
 
+/** The scalar and its Scalars.Plan as Dafny values, or undefined when there is no plan. */
+export function dafnyPlan(name: string, enc: { encoding?: string; wire: string } | undefined, bounded: boolean): { s: any; r: any } | undefined {
+  const s = scalar(name);
+  const e = encoding(enc);
+  if (!s || !e) return undefined;
+  const p = Scalars.__default.Plan(s, e, bounded);
+  return p.is_None ? undefined : { s, r: p.dtor_value };
+}
+
 /**
  * The Go representation of the standard scalar `name` with encoding `enc` (Scalars.Plan);
  * bounded: TypeSpec's integer is held as an int64. Undefined: the scalar is not a number, or
  * the encoding does not apply to it.
  */
 export function planScalar(name: string, enc: { encoding?: string; wire: string } | undefined, bounded: boolean): ScalarPlan | undefined {
-  const s = scalar(name);
-  const e = encoding(enc);
-  if (!s || !e) return undefined;
-  const p = Scalars.__default.Plan(s, e, bounded);
-  if (p.is_None) return undefined;
-  const r = p.dtor_value;
+  const found = dafnyPlan(name, enc, bounded);
+  if (!found) return undefined;
+  const r = found.r;
   if (r.is_Number) {
     const t = r.dtor_t;
     const go = t.is_GoInt ? intKind(t.dtor_k) : t.is_GoFloat ? (t.dtor_f32 ? "float32" : "float64") : t.is_GoBig ? (t.dtor_b.is_Integer ? "Integer" : "Decimal") : undefined;

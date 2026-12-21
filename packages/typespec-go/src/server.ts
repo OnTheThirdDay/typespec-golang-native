@@ -26,6 +26,7 @@ import { UNCHECKED, constrained, openCheck, printMember, printStmts } from "./va
 import { type HandlerParam, type HandlerStep, planHandler } from "./verified/handler.js";
 import { type PatternSegment, patternOf, planRoutes, type TemplateSegment } from "./verified/routes.js";
 import { printMemberDefaults, printValueDefaults } from "./defaults.js";
+import { templateOf } from "./verified/templates.js";
 import { type PathElem, type QueryReader, blends, fillsSegments, namesFor, pathParts, planPath, segmentIndex, sharedNames, type UriOp } from "./verified/uris.js";
 import { isRecord, printNames, printPath, shapeOf, textChars } from "./uris.js";
 import { Code, docComment, goRawString, goString } from "./gowriter.js";
@@ -346,42 +347,21 @@ export class GoServerGenerator {
     }
     if (last < path.length) tokens.push({ lit: path.slice(last) });
 
-    const optional = (name: string) => op.parameters.parameters.some((p) => p.type === "path" && p.name === name && p.param.optional);
     const pathParam = (name: string) => op.parameters.parameters.find((x) => x.type === "path" && x.name === name)?.param;
     const pathShape = (name: string) => shapeOf(pathParam(name)?.type);
-    const isWholeSegment = (i: number) => {
-      const prev = tokens[i - 1];
-      const next = tokens[i + 1];
-      return (!prev || ("lit" in prev && prev.lit.endsWith("/"))) && (!next || ("lit" in next && next.lit.startsWith("/")));
-    };
-    // The segments of the path. An expression that is no whole-segment variable makes its segment
-    // "mixed"; the first text of the path is before its leading slash.
-    const segments: { text: string; exprs: number[] }[] = [{ text: "", exprs: [] }];
-    tokens.forEach((t, i) => {
-      if (!("lit" in t)) return void segments.at(-1)!.exprs.push(i);
-      const [head, ...tail] = t.lit.split("/");
-      segments.at(-1)!.text += head;
-      for (const text of tail) segments.push({ text, exprs: [] });
-    });
-    const template = segments.slice(1).map(({ text, exprs }): TemplateSegment => {
-      if (!exprs.length) {
-        const unescaped = unescapeSegment(text);
-        if (!this.literalSegments.has(unescaped)) this.literalSegments.set(unescaped, text);
-        return { kind: "literal", text: unescaped };
-      }
-      const toks = exprs.map((i) => tokens[i] as Exclude<Tok, { lit: string }>);
-      const [t] = toks;
-      if (toks.length === 1 && !t.prefix && !optional(t.name) && pathShape(t.name) !== "fields" && isWholeSegment(exprs[0])) {
-        if (t.op === "") return { kind: "variable" };
-        if (t.op === "+" && exprs[0] === tokens.length - 1) return { kind: "rest" };
-      }
-      return { kind: "mixed", literals: text.length, spans: toks.some((x) => x.op === "/" || x.op === "+") };
-    });
-
     const elems = tokens.map((t): PathElem => {
       if ("lit" in t) return { lit: escapePathText(t.lit) };
       const param = pathParam(t.name);
       return { op: t.op, name: t.name, explode: t.explode, optional: !!param?.optional, shape: pathShape(t.name), chars: param && textChars(this.program, param) };
+    });
+    // The segments of the path, from the verified segmentation (verified/Templates.dfy): the test of
+    // a route accepts only paths that its ServeMux pattern matches.
+    const prefixed = tokens.filter((t) => !("lit" in t)).flatMap((t, j) => ("prefix" in t && t.prefix ? [j] : []));
+    const segmented = templateOf(elems, prefixed);
+    if (!segmented) this.unsupported(op.operation, `the path ${path} does not start with '/' or has an invalid percent-escape`);
+    const template = segmented.map(({ segment, escaped }) => {
+      if (segment.kind === "literal" && !this.literalSegments.has(segment.text)) this.literalSegments.set(segment.text, escaped!);
+      return segment;
     });
     const variables = elems.flatMap((e, k) => ("lit" in e ? [] : [{ ...e, k }]));
     const complex = template.some((x) => x.kind === "mixed") || !variables.every((v) => fillsSegments(elems, v.k));
@@ -1130,6 +1110,8 @@ export class GoServerGenerator {
           const field = `${val}.${f.goName}`;
           const item = f.type.elem ?? f.type;
           if (f.optional) code.open(`if ${field} != nil {`);
+          // An empty array writes no pair, so nothing would carry it (verified/Params.dfy).
+          if (f.type.cat === "array") code.open(`if len(${f.optional ? "*" : ""}${field}) == 0 {`).line(`return fmt.Errorf("form field %q: an empty array cannot be written in a form body", ${key})`).close();
           if (f.type.cat === "array") code.open(`for _, item := range ${f.optional ? "*" : ""}${field} {`);
           else code.open("{").line(`item := ${f.literal ? `${f.type.expr}(${f.literal.value})` : (f.optional ? "*" : "") + field}`);
           code.line(`s, err := ${formText(item)}.Format(item)`);
@@ -1144,7 +1126,10 @@ export class GoServerGenerator {
             .map(p => goString(resolveEncodedName(this.program, p, "application/x-www-form-urlencoded"))).join(", ");
           code.open(`for _, k := range tsgo.SortedKeys(${val}.AdditionalProperties) {`);
           if (names) code.open("switch k {").line(`case ${names}:`).line('\treturn fmt.Errorf("additional property %q collides with a form field", k)').close();
-          if (additional.cat === "array") code.open(`for _, item := range ${val}.AdditionalProperties[k] {`);
+          if (additional.cat === "array") {
+            code.open(`if len(${val}.AdditionalProperties[k]) == 0 {`).line(`return fmt.Errorf("form field %q: an empty array cannot be written in a form body", k)`).close();
+            code.open(`for _, item := range ${val}.AdditionalProperties[k] {`);
+          }
           else code.line(`item := ${val}.AdditionalProperties[k]`);
           code.line(`s, err := ${(additional.elem ?? additional).text}.Format(item)`);
           code.open("if err != nil {").line("return err").close();
@@ -1177,7 +1162,8 @@ export class GoServerGenerator {
     out.line("h := &strictHandler{ssi: ssi, opts: opts.Resolve()}");
     const groups = this.routeGroups();
     groups.forEach((g, i) => {
-      out.line(`mux.HandleFunc(${goString(g.pattern)}, ${!g.ops.length ? "http.NotFound" : g.dispatch ? `h.dispatch${i}` : `h.handle${g.ops[0].goName}`})`);
+      // tsgo.Routable: ServeMux reads a segment "%2F" as a trailing slash (TemplateSpec.MuxSegment).
+      out.line(`mux.HandleFunc(${goString(g.pattern)}, ${!g.ops.length ? "http.NotFound" : `tsgo.Routable(${g.dispatch ? `h.dispatch${i}` : `h.handle${g.ops[0].goName}`})`})`);
     });
     out.close();
     out.line();
@@ -1742,15 +1728,6 @@ function* allProps(m: Model): Iterable<ModelProperty> {
 /** The Go expression of the escaped text of a path variable. */
 function expansionText(e: Expansion): string {
   return "group" in e.from ? `m[${e.from.group}]` : `tsgo.PathSegment(segs, ${e.from.segment}, ${e.from.rest})`;
-}
-
-/** The text of a path segment without percent-encoding (as written when it is not valid). */
-function unescapeSegment(s: string): string {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
 }
 
 /** Literal path text as url.URL.EscapedPath writes it; percent-encodings are kept. */

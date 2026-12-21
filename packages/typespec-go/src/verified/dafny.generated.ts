@@ -9335,6 +9335,487 @@ let Objects = (function() {
   };
   return $module;
 })(); // end of module Objects
+let ParamSpec = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "ParamSpec._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static Split(s, sep) {
+      if ((new BigNumber((s).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of(_dafny.Seq.UnicodeFromString(""));
+      } else {
+        let _0_rest = ParamSpec.__default.Split((s).slice(_dafny.ONE), sep);
+        if (_dafny.areEqual((s)[_dafny.ZERO], sep)) {
+          return _dafny.Seq.Concat(_dafny.Seq.of(_dafny.Seq.UnicodeFromString("")), _0_rest);
+        } else {
+          return _dafny.Seq.Concat(_dafny.Seq.of(_dafny.Seq.Concat(_dafny.Seq.of((s)[_dafny.ZERO]), (_0_rest)[_dafny.ZERO])), (_0_rest).slice(_dafny.ONE));
+        }
+      }
+    };
+    static Join(xs, sep) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((xs).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.UnicodeFromString(""));
+        } else if ((new BigNumber((xs).length)).isEqualTo(_dafny.ONE)) {
+          return _dafny.Seq.Concat(_0___accumulator, (xs)[_dafny.ZERO]);
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.Concat((xs)[_dafny.ZERO], sep));
+          let _in0 = (xs).slice(_dafny.ONE);
+          let _in1 = sep;
+          xs = _in0;
+          sep = _in1;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Ows(c) {
+      return (_dafny.areEqual(c, new _dafny.CodePoint(' '.codePointAt(0)))) || (_dafny.areEqual(c, new _dafny.CodePoint('\t'.codePointAt(0))));
+    };
+    static TrimLeft(s) {
+      TAIL_CALL_START: while (true) {
+        if (((_dafny.ZERO).isLessThan(new BigNumber((s).length))) && (ParamSpec.__default.Ows((s)[_dafny.ZERO]))) {
+          let _in0 = (s).slice(_dafny.ONE);
+          s = _in0;
+          continue TAIL_CALL_START;
+        } else {
+          return s;
+        }
+      }
+    };
+    static TrimRight(s) {
+      TAIL_CALL_START: while (true) {
+        if (((_dafny.ZERO).isLessThan(new BigNumber((s).length))) && (ParamSpec.__default.Ows((s)[(new BigNumber((s).length)).minus(_dafny.ONE)]))) {
+          let _in0 = (s).slice(0, (new BigNumber((s).length)).minus(_dafny.ONE));
+          s = _in0;
+          continue TAIL_CALL_START;
+        } else {
+          return s;
+        }
+      }
+    };
+    static Trim(s) {
+      return ParamSpec.__default.TrimRight(ParamSpec.__default.TrimLeft(s));
+    };
+    static FieldChar(c) {
+      return (_dafny.areEqual(c, new _dafny.CodePoint('\t'.codePointAt(0)))) || (((new _dafny.CodePoint(' '.codePointAt(0))).isLessThanOrEqual(c)) && (!_dafny.areEqual(c, new _dafny.CodePoint('\u{7F}'.codePointAt(0)))));
+    };
+    static FieldValue(s) {
+      return _dafny.Quantifier((s).UniqueElements, true, function (_forall_var_0) {
+        let _0_c = _forall_var_0;
+        return !(_dafny.Seq.contains(s, _0_c)) || (ParamSpec.__default.FieldChar(_0_c));
+      });
+    };
+    static Combine(lines) {
+      return ParamSpec.__default.Join(lines, _dafny.Seq.UnicodeFromString(", "));
+    };
+    static Trims(xs) {
+      return _dafny.Seq.Create(new BigNumber((xs).length), ((_0_xs) => function (_1_i) {
+        return ParamSpec.__default.Trim((_0_xs)[_1_i]);
+      })(xs));
+    };
+    static NonEmpty(xs) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((xs).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, ((_dafny.areEqual((xs)[_dafny.ZERO], _dafny.Seq.UnicodeFromString(""))) ? (_dafny.Seq.of()) : (_dafny.Seq.of((xs)[_dafny.ZERO]))));
+          let _in0 = (xs).slice(_dafny.ONE);
+          xs = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Elements(v) {
+      return ParamSpec.__default.NonEmpty(ParamSpec.__default.Trims(ParamSpec.__default.Split(v, new _dafny.CodePoint(','.codePointAt(0)))));
+    };
+    static ListMeaning(lines) {
+      return ParamSpec.__default.Elements(ParamSpec.__default.Combine(lines));
+    };
+    static GoReadArray(lines) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((lines).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, ParamSpec.__default.GoPieces((lines)[_dafny.ZERO]));
+          let _in0 = (lines).slice(_dafny.ONE);
+          lines = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static GoPieces(line) {
+      return ParamSpec.__default.NonEmpty(ParamSpec.__default.Trims(ParamSpec.__default.Split(line, new _dafny.CodePoint(','.codePointAt(0)))));
+    };
+    static Carried(s) {
+      return (((!_dafny.areEqual(s, _dafny.Seq.UnicodeFromString(""))) && (!_dafny.Seq.contains(s, new _dafny.CodePoint(','.codePointAt(0))))) && (_dafny.areEqual(ParamSpec.__default.Trim(s), s))) && (ParamSpec.__default.FieldValue(s));
+    };
+    static GoSendArray(xs) {
+      if (_dafny.Quantifier((xs).UniqueElements, true, function (_forall_var_0) {
+        let _0_x = _forall_var_0;
+        return !(_dafny.Seq.contains(xs, _0_x)) || (ParamSpec.__default.Carried(_0_x));
+      })) {
+        return Spec.Option.create_Some(ParamSpec.__default.Join(xs, _dafny.Seq.UnicodeFromString(",")));
+      } else {
+        return Spec.Option.create_None();
+      }
+    };
+    static GoSendValue(s) {
+      if ((ParamSpec.__default.FieldValue(s)) && (_dafny.areEqual(ParamSpec.__default.Trim(s), s))) {
+        return Spec.Option.create_Some(s);
+      } else {
+        return Spec.Option.create_None();
+      }
+    };
+    static Received(line) {
+      return ParamSpec.__default.Trim(line);
+    };
+    static GoReadValue(lines) {
+      if ((new BigNumber((lines).length)).isEqualTo(_dafny.ZERO)) {
+        return ParamSpec.Read.create_Absent();
+      } else if ((_dafny.ONE).isLessThan(new BigNumber((lines).length))) {
+        return ParamSpec.Read.create_Error();
+      } else {
+        return ParamSpec.Read.create_Value((lines)[_dafny.ZERO]);
+      }
+    };
+    static CookieOctet(c) {
+      return ((((_dafny.areEqual(c, new _dafny.CodePoint('!'.codePointAt(0)))) || (((new _dafny.CodePoint('#'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('+'.codePointAt(0)))))) || (((new _dafny.CodePoint('-'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint(':'.codePointAt(0)))))) || (((new _dafny.CodePoint('<'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('['.codePointAt(0)))))) || (((new _dafny.CodePoint(']'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('~'.codePointAt(0)))));
+    };
+    static CookieArray(xs) {
+      return ParamSpec.__default.Join(xs, _dafny.Seq.UnicodeFromString(","));
+    };
+    static GoReadCookieArray(value) {
+      return ParamSpec.__default.Split(value, new _dafny.CodePoint(','.codePointAt(0)));
+    };
+    static Pair(name, ss) {
+      return _dafny.Seq.Create(new BigNumber((ss).length), ((_0_name, _1_ss) => function (_2_i) {
+        return _dafny.Tuple.of(_0_name, (_1_ss)[_2_i]);
+      })(name, ss));
+    };
+    static GoWriteField(f, v) {
+      let _source0 = v;
+      {
+        if (_source0.is_FAbsent) {
+          if ((f).dtor_optional) {
+            return Spec.Option.create_Some(_dafny.Seq.of());
+          } else {
+            return Spec.Option.create_None();
+          }
+        }
+      }
+      {
+        if (_source0.is_FOne) {
+          let _0_s = (_source0).s;
+          if (_dafny.areEqual((f).dtor_kind, ParamSpec.Kind.create_Single())) {
+            return Spec.Option.create_Some(_dafny.Seq.of(_dafny.Tuple.of((f).dtor_name, _0_s)));
+          } else {
+            return Spec.Option.create_None();
+          }
+        }
+      }
+      {
+        let _1_xs = (_source0).xs;
+        if ((_dafny.areEqual((f).dtor_kind, ParamSpec.Kind.create_Many())) && ((_dafny.ZERO).isLessThan(new BigNumber((_1_xs).length)))) {
+          return Spec.Option.create_Some(ParamSpec.__default.Pair((f).dtor_name, _1_xs));
+        } else {
+          return Spec.Option.create_None();
+        }
+      }
+    };
+    static GoWrite(fs, vs) {
+      if ((new BigNumber((fs).length)).isEqualTo(_dafny.ZERO)) {
+        return Spec.Option.create_Some(_dafny.Seq.of());
+      } else {
+        let _0_a = ParamSpec.__default.GoWriteField((fs)[_dafny.ZERO], (vs)[_dafny.ZERO]);
+        let _1_b = ParamSpec.__default.GoWrite((fs).slice(_dafny.ONE), (vs).slice(_dafny.ONE));
+        if (((_0_a).is_Some) && ((_1_b).is_Some)) {
+          return Spec.Option.create_Some(_dafny.Seq.Concat((_0_a).dtor_value, (_1_b).dtor_value));
+        } else {
+          return Spec.Option.create_None();
+        }
+      }
+    };
+    static ValuesOf(ps, name) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((ps).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, ((_dafny.areEqual(((ps)[_dafny.ZERO])[0], name)) ? (_dafny.Seq.of(((ps)[_dafny.ZERO])[1])) : (_dafny.Seq.of())));
+          let _in0 = (ps).slice(_dafny.ONE);
+          let _in1 = name;
+          ps = _in0;
+          name = _in1;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static GoReadField(f, ps) {
+      let _0_ss = ParamSpec.__default.ValuesOf(ps, (f).dtor_name);
+      if ((new BigNumber((_0_ss).length)).isEqualTo(_dafny.ZERO)) {
+        if ((f).dtor_optional) {
+          return ParamSpec.Read.create_Value(ParamSpec.FieldVal.create_FAbsent());
+        } else {
+          return ParamSpec.Read.create_Error();
+        }
+      } else if (_dafny.areEqual((f).dtor_kind, ParamSpec.Kind.create_Single())) {
+        if ((new BigNumber((_0_ss).length)).isEqualTo(_dafny.ONE)) {
+          return ParamSpec.Read.create_Value(ParamSpec.FieldVal.create_FOne((_0_ss)[_dafny.ZERO]));
+        } else {
+          return ParamSpec.Read.create_Error();
+        }
+      } else {
+        return ParamSpec.Read.create_Value(ParamSpec.FieldVal.create_FMany(_0_ss));
+      }
+    };
+  };
+
+  $module.Read = class Read {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Absent() {
+      let $dt = new Read(0);
+      return $dt;
+    }
+    static create_Value(v) {
+      let $dt = new Read(1);
+      $dt.v = v;
+      return $dt;
+    }
+    static create_Error() {
+      let $dt = new Read(2);
+      return $dt;
+    }
+    get is_Absent() { return this.$tag === 0; }
+    get is_Value() { return this.$tag === 1; }
+    get is_Error() { return this.$tag === 2; }
+    get dtor_v() { return this.v; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ParamSpec.Read.Absent";
+      } else if (this.$tag === 1) {
+        return "ParamSpec.Read.Value" + "(" + _dafny.toString(this.v) + ")";
+      } else if (this.$tag === 2) {
+        return "ParamSpec.Read.Error";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0;
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.v, other.v);
+      } else if (this.$tag === 2) {
+        return other.$tag === 2;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ParamSpec.Read.create_Absent();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Read.Default();
+        }
+      };
+    }
+  }
+
+  $module.Kind = class Kind {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Single() {
+      let $dt = new Kind(0);
+      return $dt;
+    }
+    static create_Many() {
+      let $dt = new Kind(1);
+      return $dt;
+    }
+    get is_Single() { return this.$tag === 0; }
+    get is_Many() { return this.$tag === 1; }
+    static get AllSingletonConstructors() {
+      return this.AllSingletonConstructors_();
+    }
+    static *AllSingletonConstructors_() {
+      yield Kind.create_Single();
+      yield Kind.create_Many();
+    }
+    toString() {
+      if (this.$tag === 0) {
+        return "ParamSpec.Kind.Single";
+      } else if (this.$tag === 1) {
+        return "ParamSpec.Kind.Many";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0;
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ParamSpec.Kind.create_Single();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Kind.Default();
+        }
+      };
+    }
+  }
+
+  $module.Field = class Field {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Field(name, kind, optional) {
+      let $dt = new Field(0);
+      $dt.name = name;
+      $dt.kind = kind;
+      $dt.optional = optional;
+      return $dt;
+    }
+    get is_Field() { return this.$tag === 0; }
+    get dtor_name() { return this.name; }
+    get dtor_kind() { return this.kind; }
+    get dtor_optional() { return this.optional; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ParamSpec.Field.Field" + "(" + this.name.toVerbatimString(true) + ", " + _dafny.toString(this.kind) + ", " + _dafny.toString(this.optional) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.name, other.name) && _dafny.areEqual(this.kind, other.kind) && this.optional === other.optional;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ParamSpec.Field.create_Field(_dafny.Seq.UnicodeFromString(""), ParamSpec.Kind.Default(), false);
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Field.Default();
+        }
+      };
+    }
+  }
+
+  $module.FieldVal = class FieldVal {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_FAbsent() {
+      let $dt = new FieldVal(0);
+      return $dt;
+    }
+    static create_FOne(s) {
+      let $dt = new FieldVal(1);
+      $dt.s = s;
+      return $dt;
+    }
+    static create_FMany(xs) {
+      let $dt = new FieldVal(2);
+      $dt.xs = xs;
+      return $dt;
+    }
+    get is_FAbsent() { return this.$tag === 0; }
+    get is_FOne() { return this.$tag === 1; }
+    get is_FMany() { return this.$tag === 2; }
+    get dtor_s() { return this.s; }
+    get dtor_xs() { return this.xs; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ParamSpec.FieldVal.FAbsent";
+      } else if (this.$tag === 1) {
+        return "ParamSpec.FieldVal.FOne" + "(" + this.s.toVerbatimString(true) + ")";
+      } else if (this.$tag === 2) {
+        return "ParamSpec.FieldVal.FMany" + "(" + _dafny.toString(this.xs) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0;
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.s, other.s);
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.xs, other.xs);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ParamSpec.FieldVal.create_FAbsent();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return FieldVal.Default();
+        }
+      };
+    }
+  }
+  return $module;
+})(); // end of module ParamSpec
+let Params = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "Params._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static Names(fs) {
+      return function () {
+        let _coll0 = new _dafny.Set();
+        for (const _compr_0 of (fs).Elements) {
+          let _0_f = _compr_0;
+          if (_dafny.Seq.contains(fs, _0_f)) {
+            _coll0.add((_0_f).dtor_name);
+          }
+        }
+        return _coll0;
+      }();
+    };
+  };
+  return $module;
+})(); // end of module Params
 let RegexSpec = (function() {
   let $module = {};
 
@@ -10346,6 +10827,606 @@ let Regex = (function() {
   }
   return $module;
 })(); // end of module Regex
+let RegexTextSpec = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "RegexTextSpec._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static Literal(c) {
+      return ((((((new _dafny.CodePoint('a'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('z'.codePointAt(0))))) || (((new _dafny.CodePoint('A'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('Z'.codePointAt(0)))))) || (((new _dafny.CodePoint('0'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('9'.codePointAt(0)))))) || (_dafny.areEqual(c, new _dafny.CodePoint(' '.codePointAt(0))))) || (_dafny.areEqual(c, new _dafny.CodePoint('_'.codePointAt(0))));
+    };
+    static HexValue(c) {
+      if (((new _dafny.CodePoint('0'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('9'.codePointAt(0))))) {
+        return Spec.Option.create_Some((new BigNumber((c).value)).minus(new BigNumber((new _dafny.CodePoint('0'.codePointAt(0))).value)));
+      } else if (((new _dafny.CodePoint('a'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('f'.codePointAt(0))))) {
+        return Spec.Option.create_Some(((new BigNumber((c).value)).minus(new BigNumber((new _dafny.CodePoint('a'.codePointAt(0))).value))).plus(new BigNumber(10)));
+      } else if (((new _dafny.CodePoint('A'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('F'.codePointAt(0))))) {
+        return Spec.Option.create_Some(((new BigNumber((c).value)).minus(new BigNumber((new _dafny.CodePoint('A'.codePointAt(0))).value))).plus(new BigNumber(10)));
+      } else {
+        return Spec.Option.create_None();
+      }
+    };
+    static DecDigit(c) {
+      return ((new _dafny.CodePoint('0'.codePointAt(0))).isLessThanOrEqual(c)) && ((c).isLessThanOrEqual(new _dafny.CodePoint('9'.codePointAt(0))));
+    };
+    static ReadHex(s, acc, digits) {
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((s).length)).isEqualTo(_dafny.ZERO)) {
+          return Spec.Option.create_None();
+        } else if (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('}'.codePointAt(0)))) {
+          if (((_dafny.ZERO).isLessThan(digits)) && ((acc).isLessThanOrEqualTo(RegexSpec.__default.MaxCodePoint))) {
+            return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(acc, (s).slice(_dafny.ONE)));
+          } else {
+            return Spec.Option.create_None();
+          }
+        } else if ((RegexTextSpec.__default.HexValue((s)[_dafny.ZERO])).is_Some) {
+          let _in0 = (s).slice(_dafny.ONE);
+          let _in1 = ((acc).multipliedBy(new BigNumber(16))).plus((RegexTextSpec.__default.HexValue((s)[_dafny.ZERO])).dtor_value);
+          let _in2 = (digits).plus(_dafny.ONE);
+          s = _in0;
+          acc = _in1;
+          digits = _in2;
+          continue TAIL_CALL_START;
+        } else {
+          return Spec.Option.create_None();
+        }
+      }
+    };
+    static ReadRune(s) {
+      if (((new BigNumber(3)).isLessThanOrEqualTo(new BigNumber((s).length))) && (_dafny.areEqual((s).slice(0, new BigNumber(3)), _dafny.Seq.UnicodeFromString("\\x{")))) {
+        return RegexTextSpec.__default.ReadHex((s).slice(new BigNumber(3)), _dafny.ZERO, _dafny.ZERO);
+      } else {
+        return Spec.Option.create_None();
+      }
+    };
+    static DigitCount(s) {
+      let _0___accumulator = _dafny.ZERO;
+      TAIL_CALL_START: while (true) {
+        if (((_dafny.ZERO).isLessThan(new BigNumber((s).length))) && (RegexTextSpec.__default.DecDigit((s)[_dafny.ZERO]))) {
+          _0___accumulator = (_0___accumulator).plus(_dafny.ONE);
+          let _in0 = (s).slice(_dafny.ONE);
+          s = _in0;
+          continue TAIL_CALL_START;
+        } else {
+          return (_dafny.ZERO).plus(_0___accumulator);
+        }
+      }
+    };
+    static DecValue(ds) {
+      if ((new BigNumber((ds).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.ZERO;
+      } else {
+        return ((RegexTextSpec.__default.DecValue((ds).slice(0, (new BigNumber((ds).length)).minus(_dafny.ONE)))).multipliedBy(new BigNumber(10))).plus(((RegexTextSpec.__default.DecDigit((ds)[(new BigNumber((ds).length)).minus(_dafny.ONE)])) ? ((new BigNumber(((ds)[(new BigNumber((ds).length)).minus(_dafny.ONE)]).value)).minus(new BigNumber((new _dafny.CodePoint('0'.codePointAt(0))).value))) : (_dafny.ZERO)));
+      }
+    };
+    static ReadDec(s) {
+      let _0_n = RegexTextSpec.__default.DigitCount(s);
+      if (((_0_n).isEqualTo(_dafny.ZERO)) || (((_dafny.ONE).isLessThan(_0_n)) && (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('0'.codePointAt(0)))))) {
+        return Spec.Option.create_None();
+      } else {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexTextSpec.__default.DecValue((s).slice(0, _0_n)), (s).slice(_0_n)));
+      }
+    };
+    static CountStart(c) {
+      return (((_dafny.areEqual(c, new _dafny.CodePoint('*'.codePointAt(0)))) || (_dafny.areEqual(c, new _dafny.CodePoint('+'.codePointAt(0))))) || (_dafny.areEqual(c, new _dafny.CodePoint('?'.codePointAt(0))))) || (_dafny.areEqual(c, new _dafny.CodePoint('{'.codePointAt(0))));
+    };
+    static ReadCount(s) {
+      if (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('*'.codePointAt(0)))) {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Tuple.of(_dafny.ZERO, Spec.Option.create_None()), (s).slice(_dafny.ONE)));
+      } else if (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('+'.codePointAt(0)))) {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Tuple.of(_dafny.ONE, Spec.Option.create_None()), (s).slice(_dafny.ONE)));
+      } else if (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('?'.codePointAt(0)))) {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Tuple.of(_dafny.ZERO, Spec.Option.create_Some(_dafny.ONE)), (s).slice(_dafny.ONE)));
+      } else if (!_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('{'.codePointAt(0)))) {
+        return Spec.Option.create_None();
+      } else {
+        let _0_a = RegexTextSpec.__default.ReadDec((s).slice(_dafny.ONE));
+        if ((((_0_a).is_None) || ((RegexSpec.__default.MaxRepeat).isLessThan(((_0_a).dtor_value).dtor_value))) || ((new BigNumber((((_0_a).dtor_value).dtor_rest).length)).isEqualTo(_dafny.ZERO))) {
+          return Spec.Option.create_None();
+        } else if (_dafny.areEqual((((_0_a).dtor_value).dtor_rest)[_dafny.ZERO], new _dafny.CodePoint('}'.codePointAt(0)))) {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Tuple.of(((_0_a).dtor_value).dtor_value, Spec.Option.create_Some(((_0_a).dtor_value).dtor_value)), (((_0_a).dtor_value).dtor_rest).slice(_dafny.ONE)));
+        } else if (!_dafny.areEqual((((_0_a).dtor_value).dtor_rest)[_dafny.ZERO], new _dafny.CodePoint(','.codePointAt(0)))) {
+          return Spec.Option.create_None();
+        } else if (((_dafny.ONE).isLessThan(new BigNumber((((_0_a).dtor_value).dtor_rest).length))) && (_dafny.areEqual((((_0_a).dtor_value).dtor_rest)[_dafny.ONE], new _dafny.CodePoint('}'.codePointAt(0))))) {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Tuple.of(((_0_a).dtor_value).dtor_value, Spec.Option.create_None()), (((_0_a).dtor_value).dtor_rest).slice(new BigNumber(2))));
+        } else {
+          let _1_b = RegexTextSpec.__default.ReadDec((((_0_a).dtor_value).dtor_rest).slice(_dafny.ONE));
+          if ((((((_1_b).is_None) || ((RegexSpec.__default.MaxRepeat).isLessThan(((_1_b).dtor_value).dtor_value))) || ((((_1_b).dtor_value).dtor_value).isLessThan(((_0_a).dtor_value).dtor_value))) || ((new BigNumber((((_1_b).dtor_value).dtor_rest).length)).isEqualTo(_dafny.ZERO))) || (!_dafny.areEqual((((_1_b).dtor_value).dtor_rest)[_dafny.ZERO], new _dafny.CodePoint('}'.codePointAt(0))))) {
+            return Spec.Option.create_None();
+          } else {
+            return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Tuple.of(((_0_a).dtor_value).dtor_value, Spec.Option.create_Some(((_1_b).dtor_value).dtor_value)), (((_1_b).dtor_value).dtor_rest).slice(_dafny.ONE)));
+          }
+        }
+      }
+    };
+    static ReadRanges(s) {
+      if (((_dafny.ZERO).isLessThan(new BigNumber((s).length))) && (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint(']'.codePointAt(0))))) {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Seq.of(), (s).slice(_dafny.ONE)));
+      } else {
+        let _0_lo = RegexTextSpec.__default.ReadRune(s);
+        if ((_0_lo).is_None) {
+          return Spec.Option.create_None();
+        } else {
+          let _1_r1 = ((_0_lo).dtor_value).dtor_rest;
+          let _2_hi = ((((_dafny.ZERO).isLessThan(new BigNumber((_1_r1).length))) && (_dafny.areEqual((_1_r1)[_dafny.ZERO], new _dafny.CodePoint('-'.codePointAt(0))))) ? (RegexTextSpec.__default.ReadRune((_1_r1).slice(_dafny.ONE))) : (Spec.Option.create_Some(RegexTextSpec.Read.create_Read(((_0_lo).dtor_value).dtor_value, _1_r1))));
+          if (((_2_hi).is_None) || ((((_2_hi).dtor_value).dtor_value).isLessThan(((_0_lo).dtor_value).dtor_value))) {
+            return Spec.Option.create_None();
+          } else {
+            let _3_more = RegexTextSpec.__default.ReadRanges(((_2_hi).dtor_value).dtor_rest);
+            if ((_3_more).is_None) {
+              return Spec.Option.create_None();
+            } else {
+              return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Seq.Concat(_dafny.Seq.of(RegexSpec.Range.create_Range(((_0_lo).dtor_value).dtor_value, ((_2_hi).dtor_value).dtor_value)), ((_3_more).dtor_value).dtor_value), ((_3_more).dtor_value).dtor_rest));
+            }
+          }
+        }
+      }
+    };
+    static ReadClass(s) {
+      let _0_negate = ((_dafny.ONE).isLessThan(new BigNumber((s).length))) && (_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('^'.codePointAt(0))));
+      let _1_items = RegexTextSpec.__default.ReadRanges(((_0_negate) ? ((s).slice(new BigNumber(2))) : ((s).slice(_dafny.ONE))));
+      if (((_1_items).is_None) || ((new BigNumber((((_1_items).dtor_value).dtor_value).length)).isEqualTo(_dafny.ZERO))) {
+        return Spec.Option.create_None();
+      } else {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GClass(((_1_items).dtor_value).dtor_value, _0_negate), ((_1_items).dtor_value).dtor_rest));
+      }
+    };
+    static ReadAtom(s) {
+      if (RegexTextSpec.__default.Literal((s)[_dafny.ZERO])) {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GChar(new BigNumber(((s)[_dafny.ZERO]).value)), (s).slice(_dafny.ONE)));
+      } else if (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('^'.codePointAt(0)))) {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GStart(), (s).slice(_dafny.ONE)));
+      } else if (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('$'.codePointAt(0)))) {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GEnd(), (s).slice(_dafny.ONE)));
+      } else if (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('['.codePointAt(0)))) {
+        return RegexTextSpec.__default.ReadClass(s);
+      } else if (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('\\'.codePointAt(0)))) {
+        if ((new BigNumber((s).length)).isLessThan(new BigNumber(2))) {
+          return Spec.Option.create_None();
+        } else if (_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('d'.codePointAt(0)))) {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GDigit(false), (s).slice(new BigNumber(2))));
+        } else if (_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('D'.codePointAt(0)))) {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GDigit(true), (s).slice(new BigNumber(2))));
+        } else if (_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('w'.codePointAt(0)))) {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GWord(false), (s).slice(new BigNumber(2))));
+        } else if (_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('W'.codePointAt(0)))) {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GWord(true), (s).slice(new BigNumber(2))));
+        } else if (_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('b'.codePointAt(0)))) {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GBoundary(false), (s).slice(new BigNumber(2))));
+        } else if (_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('B'.codePointAt(0)))) {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GBoundary(true), (s).slice(new BigNumber(2))));
+        } else if (_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('x'.codePointAt(0)))) {
+          let _0_c = RegexTextSpec.__default.ReadRune(s);
+          if ((_0_c).is_Some) {
+            return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GChar(((_0_c).dtor_value).dtor_value), ((_0_c).dtor_value).dtor_rest));
+          } else {
+            return Spec.Option.create_None();
+          }
+        } else {
+          return Spec.Option.create_None();
+        }
+      } else if (((new BigNumber(3)).isLessThanOrEqualTo(new BigNumber((s).length))) && (_dafny.areEqual((s).slice(0, new BigNumber(3)), _dafny.Seq.UnicodeFromString("(?:")))) {
+        let _1_inner = RegexTextSpec.__default.ReadAlt((s).slice(new BigNumber(3)));
+        if ((((_1_inner).is_Some) && ((_dafny.ZERO).isLessThan(new BigNumber((((_1_inner).dtor_value).dtor_rest).length)))) && (_dafny.areEqual((((_1_inner).dtor_value).dtor_rest)[_dafny.ZERO], new _dafny.CodePoint(')'.codePointAt(0))))) {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(((_1_inner).dtor_value).dtor_value, (((_1_inner).dtor_value).dtor_rest).slice(_dafny.ONE)));
+        } else {
+          return Spec.Option.create_None();
+        }
+      } else {
+        return Spec.Option.create_None();
+      }
+    };
+    static Repeatable(s) {
+      return ((((_dafny.ZERO).isLessThan(new BigNumber((s).length))) && (!_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('^'.codePointAt(0))))) && (!_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('$'.codePointAt(0))))) && (!((((_dafny.ONE).isLessThan(new BigNumber((s).length))) && (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('\\'.codePointAt(0))))) && ((_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('b'.codePointAt(0)))) || (_dafny.areEqual((s)[_dafny.ONE], new _dafny.CodePoint('B'.codePointAt(0)))))));
+    };
+    static ReadPiece(s) {
+      let _0_a = RegexTextSpec.__default.ReadAtom(s);
+      if ((_0_a).is_None) {
+        return Spec.Option.create_None();
+      } else {
+        let _1_r = ((_0_a).dtor_value).dtor_rest;
+        if (((new BigNumber((_1_r).length)).isEqualTo(_dafny.ZERO)) || (!(RegexTextSpec.__default.CountStart((_1_r)[_dafny.ZERO])))) {
+          return _0_a;
+        } else if (!(RegexTextSpec.__default.Repeatable(s))) {
+          return Spec.Option.create_None();
+        } else {
+          let _2_c = RegexTextSpec.__default.ReadCount(_1_r);
+          if (((_2_c).is_None) || (((_dafny.ZERO).isLessThan(new BigNumber((((_2_c).dtor_value).dtor_rest).length))) && (RegexTextSpec.__default.CountStart((((_2_c).dtor_value).dtor_rest)[_dafny.ZERO])))) {
+            return Spec.Option.create_None();
+          } else {
+            return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexSpec.Go.create_GRepeat(((_0_a).dtor_value).dtor_value, (((_2_c).dtor_value).dtor_value)[0], (((_2_c).dtor_value).dtor_value)[1]), ((_2_c).dtor_value).dtor_rest));
+          }
+        }
+      }
+    };
+    static ReadSeq(s) {
+      if ((((new BigNumber((s).length)).isEqualTo(_dafny.ZERO)) || (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint('|'.codePointAt(0))))) || (_dafny.areEqual((s)[_dafny.ZERO], new _dafny.CodePoint(')'.codePointAt(0))))) {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Seq.of(), s));
+      } else {
+        let _0_p = RegexTextSpec.__default.ReadPiece(s);
+        if ((_0_p).is_None) {
+          return Spec.Option.create_None();
+        } else {
+          let _1_more = RegexTextSpec.__default.ReadSeq(((_0_p).dtor_value).dtor_rest);
+          if ((_1_more).is_None) {
+            return Spec.Option.create_None();
+          } else {
+            return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Seq.Concat(_dafny.Seq.of(((_0_p).dtor_value).dtor_value), ((_1_more).dtor_value).dtor_value), ((_1_more).dtor_value).dtor_rest));
+          }
+        }
+      }
+    };
+    static Concat(rs) {
+      if ((new BigNumber((rs).length)).isEqualTo(_dafny.ONE)) {
+        return (rs)[_dafny.ZERO];
+      } else {
+        return RegexSpec.Go.create_GSeq(rs);
+      }
+    };
+    static Alternate(rs) {
+      if ((new BigNumber((rs).length)).isEqualTo(_dafny.ONE)) {
+        return (rs)[_dafny.ZERO];
+      } else {
+        return RegexSpec.Go.create_GAlt(rs);
+      }
+    };
+    static ReadBranches(s) {
+      let _0_b = RegexTextSpec.__default.ReadSeq(s);
+      if ((_0_b).is_None) {
+        return Spec.Option.create_None();
+      } else if (((_dafny.ZERO).isLessThan(new BigNumber((((_0_b).dtor_value).dtor_rest).length))) && (_dafny.areEqual((((_0_b).dtor_value).dtor_rest)[_dafny.ZERO], new _dafny.CodePoint('|'.codePointAt(0))))) {
+        let _1_more = RegexTextSpec.__default.ReadBranches((((_0_b).dtor_value).dtor_rest).slice(_dafny.ONE));
+        if ((_1_more).is_None) {
+          return Spec.Option.create_None();
+        } else {
+          return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Seq.Concat(_dafny.Seq.of(RegexTextSpec.__default.Concat(((_0_b).dtor_value).dtor_value)), ((_1_more).dtor_value).dtor_value), ((_1_more).dtor_value).dtor_rest));
+        }
+      } else {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(_dafny.Seq.of(RegexTextSpec.__default.Concat(((_0_b).dtor_value).dtor_value)), ((_0_b).dtor_value).dtor_rest));
+      }
+    };
+    static ReadAlt(s) {
+      let _0_b = RegexTextSpec.__default.ReadBranches(s);
+      if ((_0_b).is_None) {
+        return Spec.Option.create_None();
+      } else {
+        return Spec.Option.create_Some(RegexTextSpec.Read.create_Read(RegexTextSpec.__default.Alternate(((_0_b).dtor_value).dtor_value), ((_0_b).dtor_value).dtor_rest));
+      }
+    };
+    static GoReads(text) {
+      let _0_r = RegexTextSpec.__default.ReadAlt(text);
+      if (((_0_r).is_Some) && (_dafny.areEqual(((_0_r).dtor_value).dtor_rest, _dafny.Seq.UnicodeFromString("")))) {
+        return Spec.Option.create_Some(((_0_r).dtor_value).dtor_value);
+      } else {
+        return Spec.Option.create_None();
+      }
+    };
+  };
+
+  $module.Read = class Read {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Read(value, rest) {
+      let $dt = new Read(0);
+      $dt.value = value;
+      $dt.rest = rest;
+      return $dt;
+    }
+    get is_Read() { return this.$tag === 0; }
+    get dtor_value() { return this.value; }
+    get dtor_rest() { return this.rest; }
+    toString() {
+      if (this.$tag === 0) {
+        return "RegexTextSpec.Read.Read" + "(" + _dafny.toString(this.value) + ", " + this.rest.toVerbatimString(true) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.value, other.value) && _dafny.areEqual(this.rest, other.rest);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default(_default_T) {
+      return RegexTextSpec.Read.create_Read(_default_T, _dafny.Seq.UnicodeFromString(""));
+    }
+    static Rtd(rtd$_T) {
+      return class {
+        static get Default() {
+          return Read.Default(rtd$_T.Default);
+        }
+      };
+    }
+  }
+  return $module;
+})(); // end of module RegexTextSpec
+let RegexText = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "RegexText._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static LowerHex(n) {
+      if ((n).isLessThan(new BigNumber(10))) {
+        return new _dafny.CodePoint(((new BigNumber((new _dafny.CodePoint('0'.codePointAt(0))).value)).plus(n)).toNumber());
+      } else {
+        return new _dafny.CodePoint((((new BigNumber((new _dafny.CodePoint('a'.codePointAt(0))).value)).plus(n)).minus(new BigNumber(10))).toNumber());
+      }
+    };
+    static Hex(n) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((n).isLessThan(new BigNumber(16))) {
+          return _dafny.Seq.Concat(_dafny.Seq.of(RegexText.__default.LowerHex(n)), _0___accumulator);
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_dafny.Seq.of(RegexText.__default.LowerHex((n).mod(new BigNumber(16)))), _0___accumulator);
+          let _in0 = _dafny.EuclideanDivision(n, new BigNumber(16));
+          n = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Digit(n) {
+      return new _dafny.CodePoint(((new BigNumber((new _dafny.CodePoint('0'.codePointAt(0))).value)).plus(n)).toNumber());
+    };
+    static Decimal(n) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((n).isLessThan(new BigNumber(10))) {
+          return _dafny.Seq.Concat(_dafny.Seq.of(RegexText.__default.Digit(n)), _0___accumulator);
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_dafny.Seq.of(RegexText.__default.Digit((n).mod(new BigNumber(10)))), _0___accumulator);
+          let _in0 = _dafny.EuclideanDivision(n, new BigNumber(10));
+          n = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Rune(c) {
+      return _dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.UnicodeFromString("\\x{"), RegexText.__default.Hex(c)), _dafny.Seq.UnicodeFromString("}"));
+    };
+    static LiteralCode(c) {
+      return ((c).isLessThan(new BigNumber(128))) && (RegexTextSpec.__default.Literal(new _dafny.CodePoint((c).toNumber())));
+    };
+    static Single(g) {
+      return ((((g).is_GChar) || ((g).is_GDigit)) || ((g).is_GWord)) || ((g).is_GClass);
+    };
+    static PrintCount(min, max) {
+      if ((max).is_None) {
+        if ((min).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.UnicodeFromString("*");
+        } else if ((min).isEqualTo(_dafny.ONE)) {
+          return _dafny.Seq.UnicodeFromString("+");
+        } else {
+          return _dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.UnicodeFromString("{"), RegexText.__default.Decimal(min)), _dafny.Seq.UnicodeFromString(",}"));
+        }
+      } else if (((min).isEqualTo(_dafny.ZERO)) && (((max).dtor_value).isEqualTo(_dafny.ONE))) {
+        return _dafny.Seq.UnicodeFromString("?");
+      } else if ((min).isEqualTo((max).dtor_value)) {
+        return _dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.UnicodeFromString("{"), RegexText.__default.Decimal(min)), _dafny.Seq.UnicodeFromString("}"));
+      } else {
+        return _dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.UnicodeFromString("{"), RegexText.__default.Decimal(min)), _dafny.Seq.UnicodeFromString(",")), RegexText.__default.Decimal((max).dtor_value)), _dafny.Seq.UnicodeFromString("}"));
+      }
+    };
+    static ClassItems(rs) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((rs).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.UnicodeFromString(""));
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, (((((rs)[_dafny.ZERO]).dtor_lo).isEqualTo(((rs)[_dafny.ZERO]).dtor_hi)) ? (RegexText.__default.Rune(((rs)[_dafny.ZERO]).dtor_lo)) : (_dafny.Seq.Concat(_dafny.Seq.Concat(RegexText.__default.Rune(((rs)[_dafny.ZERO]).dtor_lo), _dafny.Seq.UnicodeFromString("-")), RegexText.__default.Rune(((rs)[_dafny.ZERO]).dtor_hi)))));
+          let _in0 = (rs).slice(_dafny.ONE);
+          rs = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static PrintItem(g) {
+      let _source0 = g;
+      {
+        if (_source0.is_GChar) {
+          let _0_c = (_source0).c;
+          if (RegexText.__default.LiteralCode(_0_c)) {
+            return _dafny.Seq.of(new _dafny.CodePoint((_0_c).toNumber()));
+          } else {
+            return RegexText.__default.Rune(_0_c);
+          }
+        }
+      }
+      {
+        if (_source0.is_GDigit) {
+          let _1_n = (_source0).negate;
+          if (_1_n) {
+            return _dafny.Seq.UnicodeFromString("\\D");
+          } else {
+            return _dafny.Seq.UnicodeFromString("\\d");
+          }
+        }
+      }
+      {
+        if (_source0.is_GWord) {
+          let _2_n = (_source0).negate;
+          if (_2_n) {
+            return _dafny.Seq.UnicodeFromString("\\W");
+          } else {
+            return _dafny.Seq.UnicodeFromString("\\w");
+          }
+        }
+      }
+      {
+        if (_source0.is_GClass) {
+          let _3_rs = (_source0).ranges;
+          let _4_n = (_source0).negate;
+          return _dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.UnicodeFromString("["), ((_4_n) ? (_dafny.Seq.UnicodeFromString("^")) : (_dafny.Seq.UnicodeFromString("")))), RegexText.__default.ClassItems(_3_rs)), _dafny.Seq.UnicodeFromString("]"));
+        }
+      }
+      {
+        if (_source0.is_GStart) {
+          return _dafny.Seq.UnicodeFromString("^");
+        }
+      }
+      {
+        if (_source0.is_GEnd) {
+          return _dafny.Seq.UnicodeFromString("$");
+        }
+      }
+      {
+        if (_source0.is_GBoundary) {
+          let _5_n = (_source0).negate;
+          if (_5_n) {
+            return _dafny.Seq.UnicodeFromString("\\B");
+          } else {
+            return _dafny.Seq.UnicodeFromString("\\b");
+          }
+        }
+      }
+      {
+        if (_source0.is_GRepeat) {
+          let _6_x = (_source0).r;
+          let _7_min = (_source0).min;
+          let _8_max = (_source0).max;
+          return _dafny.Seq.Concat(((RegexText.__default.Single(_6_x)) ? (RegexText.__default.PrintItem(_6_x)) : (_dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.UnicodeFromString("(?:"), RegexText.__default.Print(_6_x)), _dafny.Seq.UnicodeFromString(")")))), RegexText.__default.PrintCount(_7_min, _8_max));
+        }
+      }
+      {
+        if (_source0.is_GSeq) {
+          let _9_rs = (_source0).rs;
+          return _dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.UnicodeFromString("(?:"), RegexText.__default.Items(_9_rs)), _dafny.Seq.UnicodeFromString(")"));
+        }
+      }
+      {
+        let _10_rs = (_source0).rs;
+        return _dafny.Seq.Concat(_dafny.Seq.Concat(_dafny.Seq.UnicodeFromString("(?:"), RegexText.__default.Branches(_10_rs)), _dafny.Seq.UnicodeFromString(")"));
+      }
+    };
+    static Items(rs) {
+      if ((new BigNumber((rs).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.UnicodeFromString("");
+      } else {
+        return _dafny.Seq.Concat(RegexText.__default.PrintItem((rs)[_dafny.ZERO]), RegexText.__default.Items((rs).slice(_dafny.ONE)));
+      }
+    };
+    static Branches(rs) {
+      if ((new BigNumber((rs).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.UnicodeFromString("");
+      } else if ((new BigNumber((rs).length)).isEqualTo(_dafny.ONE)) {
+        return RegexText.__default.PrintSeq((rs)[_dafny.ZERO]);
+      } else {
+        return _dafny.Seq.Concat(_dafny.Seq.Concat(RegexText.__default.PrintSeq((rs)[_dafny.ZERO]), _dafny.Seq.UnicodeFromString("|")), RegexText.__default.Branches((rs).slice(_dafny.ONE)));
+      }
+    };
+    static PrintSeq(g) {
+      if ((g).is_GSeq) {
+        return RegexText.__default.Items((g).dtor_rs);
+      } else {
+        return RegexText.__default.PrintItem(g);
+      }
+    };
+    static Print(g) {
+      if ((g).is_GAlt) {
+        return RegexText.__default.Branches((g).dtor_rs);
+      } else {
+        return RegexText.__default.PrintSeq(g);
+      }
+    };
+    static N(g) {
+      let _source0 = g;
+      {
+        if (_source0.is_GSeq) {
+          let _0_rs = (_source0).rs;
+          return RegexTextSpec.__default.Concat(RegexText.__default.Ns(_0_rs));
+        }
+      }
+      {
+        if (_source0.is_GAlt) {
+          let _1_rs = (_source0).rs;
+          return RegexTextSpec.__default.Alternate(RegexText.__default.Ns(_1_rs));
+        }
+      }
+      {
+        if (_source0.is_GRepeat) {
+          let _2_x = (_source0).r;
+          let _3_min = (_source0).min;
+          let _4_max = (_source0).max;
+          return RegexSpec.Go.create_GRepeat(RegexText.__default.N(_2_x), _3_min, _4_max);
+        }
+      }
+      {
+        return g;
+      }
+    };
+    static Ns(rs) {
+      if ((new BigNumber((rs).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of();
+      } else {
+        return _dafny.Seq.Concat(_dafny.Seq.of(RegexText.__default.N((rs)[_dafny.ZERO])), RegexText.__default.Ns((rs).slice(_dafny.ONE)));
+      }
+    };
+    static CountsFit(g) {
+      let _source0 = g;
+      {
+        if (_source0.is_GSeq) {
+          let _0_rs = (_source0).rs;
+          return _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((_0_rs).length)), true, function (_forall_var_0) {
+            let _1_i = _forall_var_0;
+            return !(((_dafny.ZERO).isLessThanOrEqualTo(_1_i)) && ((_1_i).isLessThan(new BigNumber((_0_rs).length)))) || (RegexText.__default.CountsFit((_0_rs)[_1_i]));
+          });
+        }
+      }
+      {
+        if (_source0.is_GAlt) {
+          let _2_rs = (_source0).rs;
+          return _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((_2_rs).length)), true, function (_forall_var_1) {
+            let _3_i = _forall_var_1;
+            return !(((_dafny.ZERO).isLessThanOrEqualTo(_3_i)) && ((_3_i).isLessThan(new BigNumber((_2_rs).length)))) || (RegexText.__default.CountsFit((_2_rs)[_3_i]));
+          });
+        }
+      }
+      {
+        if (_source0.is_GRepeat) {
+          let _4_x = (_source0).r;
+          let _5_min = (_source0).min;
+          let _6_max = (_source0).max;
+          return (((_5_min).isLessThanOrEqualTo(RegexSpec.__default.MaxRepeat)) && (!((_6_max).is_Some) || (((_5_min).isLessThanOrEqualTo((_6_max).dtor_value)) && (((_6_max).dtor_value).isLessThanOrEqualTo(RegexSpec.__default.MaxRepeat))))) && (RegexText.__default.CountsFit(_4_x));
+        }
+      }
+      {
+        return true;
+      }
+    };
+    static Ok(g) {
+      return (RegexSpec.__default.GoSyntax(g)) && (RegexText.__default.CountsFit(g));
+    };
+    static Fold(acc, h) {
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((h).length)).isEqualTo(_dafny.ZERO)) {
+          return acc;
+        } else {
+          let _in0 = ((acc).multipliedBy(new BigNumber(16))).plus((RegexTextSpec.__default.HexValue((h)[_dafny.ZERO])).dtor_value);
+          let _in1 = (h).slice(_dafny.ONE);
+          acc = _in0;
+          h = _in1;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+  };
+  return $module;
+})(); // end of module RegexText
 let RouteSpec = (function() {
   let $module = {};
 
@@ -11470,6 +12551,16 @@ let ScalarSpec = (function() {
         return (n).dividedBy(new _dafny.BigRational((u), new BigNumber(1)));
       }
     };
+    static Scale(q) {
+      if ((_dafny.ZERO).isLessThanOrEqualTo(q)) {
+        return new _dafny.BigRational((Spec.__default.Pow10(q)), new BigNumber(1));
+      } else {
+        return (new _dafny.BigRational(new BigNumber("1"))).dividedBy(new _dafny.BigRational((Spec.__default.Pow10((_dafny.ZERO).minus(q))), new BigNumber(1)));
+      }
+    };
+    static DecimalValue(c, q) {
+      return (new _dafny.BigRational((c), new BigNumber(1))).multipliedBy(ScalarSpec.__default.Scale(q));
+    };
     static WireValue(e, x) {
       let _source0 = e;
       {
@@ -11969,655 +13060,6 @@ let Scalars = (function() {
   };
   return $module;
 })(); // end of module Scalars
-let Unions = (function() {
-  let $module = {};
-
-  $module.__default = class __default {
-    constructor () {
-      this._tname = "Unions._default";
-    }
-    _parentTraits() {
-      return [];
-    }
-    static KindsOf(ks, r) {
-      let _0___accumulator = _dafny.Set.fromElements();
-      TAIL_CALL_START: while (true) {
-        let _source0 = r;
-        {
-          if (_source0.is_Codec) {
-            let _1_kinds = (_source0).kinds;
-            return _1_kinds;
-          }
-        }
-        {
-          if (_source0.is_Nullable) {
-            let _2_i = (_source0).inner;
-            return (_dafny.Set.fromElements(UnionSpec.Kind.create_KNull())).Union(Unions.__default.KindsOf(ks, _2_i));
-          }
-        }
-        {
-          let _3_d = (_source0).decl;
-          if ((_3_d).isLessThan(new BigNumber((ks).length))) {
-            return (ks)[_3_d];
-          } else {
-            return _dafny.Set.fromElements();
-          }
-        }
-      }
-    };
-    static KindsOfAny(ks, rs) {
-      if ((new BigNumber((rs).length)).isEqualTo(_dafny.ZERO)) {
-        return _dafny.Set.fromElements();
-      } else {
-        let _0_rest = Unions.__default.KindsOfAny(ks, (rs).slice(_dafny.ONE));
-        return (Unions.__default.KindsOf(ks, (rs)[_dafny.ZERO])).Union(_0_rest);
-      }
-    };
-    static KindsOfDecl(ks, d) {
-      let _source0 = d;
-      {
-        if (_source0.is_Single) {
-          let _0_r = (_source0).r;
-          return Unions.__default.KindsOf(ks, _0_r);
-        }
-      }
-      {
-        let _1_vs = (_source0).variants;
-        return Unions.__default.KindsOfAny(ks, _1_vs);
-      }
-    };
-    static Missing(ks) {
-      let _0___accumulator = _dafny.ZERO;
-      TAIL_CALL_START: while (true) {
-        if ((new BigNumber((ks).length)).isEqualTo(_dafny.ZERO)) {
-          return (_dafny.ZERO).plus(_0___accumulator);
-        } else {
-          _0___accumulator = (_0___accumulator).plus(new BigNumber(((Unions.__default.AllKinds).Difference((ks)[_dafny.ZERO])).length));
-          let _in0 = (ks).slice(_dafny.ONE);
-          ks = _in0;
-          continue TAIL_CALL_START;
-        }
-      }
-    };
-    static Grow(ks, ds) {
-      return _dafny.Seq.Create(new BigNumber((ds).length), ((_0_ks, _1_ds) => function (_2_d) {
-        return ((_0_ks)[_2_d]).Union(Unions.__default.KindsOfDecl(_0_ks, (_1_ds)[_2_d]));
-      })(ks, ds));
-    };
-    static Settle(ks, ds) {
-      TAIL_CALL_START: while (true) {
-        let _0_next = Unions.__default.Grow(ks, ds);
-        if (_dafny.areEqual(_0_next, ks)) {
-          return ks;
-        } else {
-          let _in0 = _0_next;
-          let _in1 = ds;
-          ks = _in0;
-          ds = _in1;
-          continue TAIL_CALL_START;
-        }
-      }
-    };
-    static Kinds(ds) {
-      return Unions.__default.Settle(_dafny.Seq.Create(new BigNumber((ds).length), function (_0_d) {
-        return _dafny.Set.fromElements();
-      }), ds);
-    };
-    static Target(r) {
-      TAIL_CALL_START: while (true) {
-        let _source0 = r;
-        {
-          if (_source0.is_Codec) {
-            return Spec.Option.create_None();
-          }
-        }
-        {
-          if (_source0.is_Nullable) {
-            let _0_i = (_source0).inner;
-            let _in0 = _0_i;
-            r = _in0;
-            continue TAIL_CALL_START;
-          }
-        }
-        {
-          let _1_d = (_source0).decl;
-          return Spec.Option.create_Some(_1_d);
-        }
-      }
-    };
-    static Below(done, r, bound) {
-      return !((Unions.__default.Target(r)).is_Some) || ((((Unions.__default.Target(r)).dtor_value).isLessThan(new BigNumber((done).length))) && (((done)[(Unions.__default.Target(r)).dtor_value]).isLessThan(bound)));
-    };
-    static DeclBelow(done, d, bound) {
-      let _source0 = d;
-      {
-        if (_source0.is_Single) {
-          let _0_r = (_source0).r;
-          return Unions.__default.Below(done, _0_r, bound);
-        }
-      }
-      {
-        let _1_vs = (_source0).variants;
-        return _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((_1_vs).length)), true, function (_forall_var_0) {
-          let _2_i = _forall_var_0;
-          return !(((_dafny.ZERO).isLessThanOrEqualTo(_2_i)) && ((_2_i).isLessThan(new BigNumber((_1_vs).length)))) || (Unions.__default.Below(done, (_1_vs)[_2_i], bound));
-        });
-      }
-    };
-    static Place(ds, ls, layer, limit) {
-      return _dafny.Seq.Create(new BigNumber((ds).length), ((_0_ls, _1_limit, _2_ds, _3_layer) => function (_4_d) {
-        return ((((_1_limit).isLessThan((_0_ls)[_4_d])) && (Unions.__default.DeclBelow(_0_ls, (_2_ds)[_4_d], _3_layer))) ? (_3_layer) : ((_0_ls)[_4_d]));
-      })(ls, limit, ds, layer));
-    };
-    static Layer(ds, ls, layer, limit) {
-      TAIL_CALL_START: while (true) {
-        if ((limit).isLessThanOrEqualTo(layer)) {
-          return ls;
-        } else {
-          let _in0 = ds;
-          let _in1 = Unions.__default.Place(ds, ls, layer, limit);
-          let _in2 = (layer).plus(_dafny.ONE);
-          let _in3 = limit;
-          ds = _in0;
-          ls = _in1;
-          layer = _in2;
-          limit = _in3;
-          continue TAIL_CALL_START;
-        }
-      }
-    };
-    static Layered(ds) {
-      let _0_limit = (new BigNumber((ds).length)).plus(_dafny.ONE);
-      let _1_ls = Unions.__default.Layer(ds, _dafny.Seq.Create(new BigNumber((ds).length), ((_2_limit) => function (_3_d) {
-        return (_2_limit).plus(_dafny.ONE);
-      })(_0_limit)), _dafny.ZERO, _0_limit);
-      if (_dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((ds).length)), true, function (_forall_var_0) {
-        let _4_d = _forall_var_0;
-        return !(((_dafny.ZERO).isLessThanOrEqualTo(_4_d)) && ((_4_d).isLessThan(new BigNumber((ds).length)))) || (Unions.__default.DeclBelow(_1_ls, (ds)[_4_d], (_1_ls)[_4_d]));
-      })) {
-        return Spec.Option.create_Some(_1_ls);
-      } else {
-        return Spec.Option.create_None();
-      }
-    };
-    static Cyclic(ds) {
-      let _0_limit = (new BigNumber((ds).length)).plus(_dafny.ONE);
-      let _1_ls = Unions.__default.Layer(ds, _dafny.Seq.Create(new BigNumber((ds).length), ((_2_limit) => function (_3_d) {
-        return (_2_limit).plus(_dafny.ONE);
-      })(_0_limit)), _dafny.ZERO, _0_limit);
-      return _dafny.Seq.Create(new BigNumber((ds).length), ((_4_ls, _5_ds) => function (_6_d) {
-        return !(Unions.__default.DeclBelow(_4_ls, (_5_ds)[_6_d], (_4_ls)[_6_d]));
-      })(_1_ls, ds));
-    };
-    static Join(a, b) {
-      if (_dafny.areEqual(a, b)) {
-        return a;
-      } else if (((a).is_IsNoObject) || ((b).is_IsNoObject)) {
-        return Unions.Use.create_IsNoObject();
-      } else if ((((a).is_Differs) || ((b).is_Differs)) || (((a).is_IsAbsent) !== ((b).is_IsAbsent))) {
-        return Unions.Use.create_Differs();
-      } else if ((a).is_IsAbsent) {
-        return Unions.Use.create_IsAbsent(true);
-      } else {
-        return Unions.Use.create_IsVariable();
-      }
-    };
-    static UseOf(l) {
-      let _source0 = l;
-      {
-        if (_source0.is_Constant) {
-          let _0_v = (_source0).value;
-          return Unions.Use.create_IsConstant(_0_v);
-        }
-      }
-      {
-        if (_source0.is_Variable) {
-          return Unions.Use.create_IsVariable();
-        }
-      }
-      {
-        if (_source0.is_Undeclared) {
-          let _1_open = (_source0).open;
-          return Unions.Use.create_IsAbsent(_1_open);
-        }
-      }
-      {
-        if (_source0.is_Choice) {
-          let _2_of = (_source0).of;
-          return Unions.__default.UseOfAll(_2_of);
-        }
-      }
-      {
-        return Unions.Use.create_IsNoObject();
-      }
-    };
-    static UseOfAll(ls) {
-      if ((new BigNumber((ls).length)).isEqualTo(_dafny.ZERO)) {
-        return Unions.Use.create_IsNoObject();
-      } else if ((new BigNumber((ls).length)).isEqualTo(_dafny.ONE)) {
-        return Unions.__default.UseOf((ls)[_dafny.ZERO]);
-      } else {
-        return Unions.__default.Join(Unions.__default.UseOf((ls)[_dafny.ZERO]), Unions.__default.UseOfAll((ls).slice(_dafny.ONE)));
-      }
-    };
-    static WriteOf(tag, l, k) {
-      let _source0 = Unions.__default.UseOf(l);
-      {
-        if (_source0.is_IsConstant) {
-          let _0_v = (_source0).value;
-          if (_dafny.areEqual(_0_v, tag)) {
-            return Unions.WriteResult.create_Writes(UnionSpec.Write.create_AsIs());
-          } else {
-            return Unions.WriteResult.create_Bad(Unions.Problem.create_WrongConstant(k));
-          }
-        }
-      }
-      {
-        if (_source0.is_IsVariable) {
-          return Unions.WriteResult.create_Writes(UnionSpec.Write.create_Checked());
-        }
-      }
-      {
-        if (_source0.is_IsAbsent) {
-          let _1_open = (_source0).open;
-          return Unions.WriteResult.create_Writes(UnionSpec.Write.create_Added(_1_open));
-        }
-      }
-      {
-        if (_source0.is_Differs) {
-          return Unions.WriteResult.create_Bad(Unions.Problem.create_SomeDeclare(k));
-        }
-      }
-      {
-        return Unions.WriteResult.create_Bad(Unions.Problem.create_NotAnObject(k));
-      }
-    };
-    static WritesOf(tags, ls, k) {
-      if ((k).isEqualTo(new BigNumber((tags).length))) {
-        return Unions.WritesResult.create_AllWrites(_dafny.Seq.of());
-      } else {
-        let _source0 = Unions.__default.WriteOf((tags)[k], (ls)[k], k);
-        {
-          if (_source0.is_Bad) {
-            let _0_p = (_source0).problem;
-            return Unions.WritesResult.create_AnyBad(_0_p);
-          }
-        }
-        {
-          let _1_w = (_source0).w;
-          let _2_rest = Unions.__default.WritesOf(tags, ls, (k).plus(_dafny.ONE));
-          if ((_2_rest).is_AnyBad) {
-            return _2_rest;
-          } else {
-            return Unions.WritesResult.create_AllWrites(_dafny.Seq.Concat(_dafny.Seq.of(_1_w), (_2_rest).dtor_ws));
-          }
-        }
-      }
-    };
-    static Duplicate(tags, k) {
-      TAIL_CALL_START: while (true) {
-        if ((k).isEqualTo(new BigNumber((tags).length))) {
-          return Spec.Option.create_None();
-        } else if (_dafny.Seq.contains((tags).slice(0, k), (tags)[k])) {
-          return Spec.Option.create_Some(k);
-        } else {
-          let _in0 = tags;
-          let _in1 = (k).plus(_dafny.ONE);
-          tags = _in0;
-          k = _in1;
-          continue TAIL_CALL_START;
-        }
-      }
-    };
-    static PlanOf(prop, envelope, tags, ls, fallback) {
-      let _0_dup = Unions.__default.Duplicate(tags, _dafny.ZERO);
-      if ((_0_dup).is_Some) {
-        return Unions.Planned.create_Rejected(Unions.Problem.create_DuplicateTag((_0_dup).dtor_value));
-      } else if ((envelope).is_Some) {
-        if (_dafny.areEqual((envelope).dtor_value, prop)) {
-          return Unions.Planned.create_Rejected(Unions.Problem.create_SameNames());
-        } else if ((fallback).is_Some) {
-          return Unions.Planned.create_Rejected(Unions.Problem.create_TagLost(new BigNumber((tags).length)));
-        } else {
-          return Unions.Planned.create_Planned(UnionSpec.Union.create_Union(prop, envelope, tags, _dafny.Seq.Create(new BigNumber((tags).length), function (_1_i) {
-  return UnionSpec.Write.create_AsIs();
-}), false));
-        }
-      } else {
-        let _2_ws = Unions.__default.WritesOf(tags, ls, _dafny.ZERO);
-        if ((_2_ws).is_AnyBad) {
-          return Unions.Planned.create_Rejected((_2_ws).dtor_problem);
-        } else if (((fallback).is_Some) && (!((Unions.__default.UseOf((fallback).dtor_value)).is_IsVariable))) {
-          return Unions.Planned.create_Rejected(Unions.Problem.create_TagLost(new BigNumber((tags).length)));
-        } else {
-          return Unions.Planned.create_Planned(UnionSpec.Union.create_Union(prop, envelope, tags, (_2_ws).dtor_ws, (fallback).is_Some));
-        }
-      }
-    };
-    static MayFail(u, k) {
-      return (((u).dtor_envelope).is_None) && ((((new BigNumber(((u).dtor_writes).length)).isLessThanOrEqualTo(k)) || ((((u).dtor_writes)[k]).is_Checked)) || (((((u).dtor_writes)[k]).is_Added) && ((((u).dtor_writes)[k]).dtor_mayHave)));
-    };
-    static get AllKinds() {
-      return _dafny.Set.fromElements(UnionSpec.Kind.create_KObject(), UnionSpec.Kind.create_KArray(), UnionSpec.Kind.create_KString(), UnionSpec.Kind.create_KNumber(), UnionSpec.Kind.create_KBool(), UnionSpec.Kind.create_KNull());
-    };
-  };
-
-  $module.Use = class Use {
-    constructor(tag) {
-      this.$tag = tag;
-    }
-    static create_IsConstant(value) {
-      let $dt = new Use(0);
-      $dt.value = value;
-      return $dt;
-    }
-    static create_IsVariable() {
-      let $dt = new Use(1);
-      return $dt;
-    }
-    static create_IsAbsent(open) {
-      let $dt = new Use(2);
-      $dt.open = open;
-      return $dt;
-    }
-    static create_Differs() {
-      let $dt = new Use(3);
-      return $dt;
-    }
-    static create_IsNoObject() {
-      let $dt = new Use(4);
-      return $dt;
-    }
-    get is_IsConstant() { return this.$tag === 0; }
-    get is_IsVariable() { return this.$tag === 1; }
-    get is_IsAbsent() { return this.$tag === 2; }
-    get is_Differs() { return this.$tag === 3; }
-    get is_IsNoObject() { return this.$tag === 4; }
-    get dtor_value() { return this.value; }
-    get dtor_open() { return this.open; }
-    toString() {
-      if (this.$tag === 0) {
-        return "Unions.Use.IsConstant" + "(" + this.value.toVerbatimString(true) + ")";
-      } else if (this.$tag === 1) {
-        return "Unions.Use.IsVariable";
-      } else if (this.$tag === 2) {
-        return "Unions.Use.IsAbsent" + "(" + _dafny.toString(this.open) + ")";
-      } else if (this.$tag === 3) {
-        return "Unions.Use.Differs";
-      } else if (this.$tag === 4) {
-        return "Unions.Use.IsNoObject";
-      } else  {
-        return "<unexpected>";
-      }
-    }
-    equals(other) {
-      if (this === other) {
-        return true;
-      } else if (this.$tag === 0) {
-        return other.$tag === 0 && _dafny.areEqual(this.value, other.value);
-      } else if (this.$tag === 1) {
-        return other.$tag === 1;
-      } else if (this.$tag === 2) {
-        return other.$tag === 2 && this.open === other.open;
-      } else if (this.$tag === 3) {
-        return other.$tag === 3;
-      } else if (this.$tag === 4) {
-        return other.$tag === 4;
-      } else  {
-        return false; // unexpected
-      }
-    }
-    static Default() {
-      return Unions.Use.create_IsConstant(_dafny.Seq.UnicodeFromString(""));
-    }
-    static Rtd() {
-      return class {
-        static get Default() {
-          return Use.Default();
-        }
-      };
-    }
-  }
-
-  $module.Problem = class Problem {
-    constructor(tag) {
-      this.$tag = tag;
-    }
-    static create_SameNames() {
-      let $dt = new Problem(0);
-      return $dt;
-    }
-    static create_DuplicateTag(variant) {
-      let $dt = new Problem(1);
-      $dt.variant = variant;
-      return $dt;
-    }
-    static create_WrongConstant(variant) {
-      let $dt = new Problem(2);
-      $dt.variant = variant;
-      return $dt;
-    }
-    static create_SomeDeclare(variant) {
-      let $dt = new Problem(3);
-      $dt.variant = variant;
-      return $dt;
-    }
-    static create_NotAnObject(variant) {
-      let $dt = new Problem(4);
-      $dt.variant = variant;
-      return $dt;
-    }
-    static create_TagLost(variant) {
-      let $dt = new Problem(5);
-      $dt.variant = variant;
-      return $dt;
-    }
-    get is_SameNames() { return this.$tag === 0; }
-    get is_DuplicateTag() { return this.$tag === 1; }
-    get is_WrongConstant() { return this.$tag === 2; }
-    get is_SomeDeclare() { return this.$tag === 3; }
-    get is_NotAnObject() { return this.$tag === 4; }
-    get is_TagLost() { return this.$tag === 5; }
-    get dtor_variant() { return this.variant; }
-    toString() {
-      if (this.$tag === 0) {
-        return "Unions.Problem.SameNames";
-      } else if (this.$tag === 1) {
-        return "Unions.Problem.DuplicateTag" + "(" + _dafny.toString(this.variant) + ")";
-      } else if (this.$tag === 2) {
-        return "Unions.Problem.WrongConstant" + "(" + _dafny.toString(this.variant) + ")";
-      } else if (this.$tag === 3) {
-        return "Unions.Problem.SomeDeclare" + "(" + _dafny.toString(this.variant) + ")";
-      } else if (this.$tag === 4) {
-        return "Unions.Problem.NotAnObject" + "(" + _dafny.toString(this.variant) + ")";
-      } else if (this.$tag === 5) {
-        return "Unions.Problem.TagLost" + "(" + _dafny.toString(this.variant) + ")";
-      } else  {
-        return "<unexpected>";
-      }
-    }
-    equals(other) {
-      if (this === other) {
-        return true;
-      } else if (this.$tag === 0) {
-        return other.$tag === 0;
-      } else if (this.$tag === 1) {
-        return other.$tag === 1 && _dafny.areEqual(this.variant, other.variant);
-      } else if (this.$tag === 2) {
-        return other.$tag === 2 && _dafny.areEqual(this.variant, other.variant);
-      } else if (this.$tag === 3) {
-        return other.$tag === 3 && _dafny.areEqual(this.variant, other.variant);
-      } else if (this.$tag === 4) {
-        return other.$tag === 4 && _dafny.areEqual(this.variant, other.variant);
-      } else if (this.$tag === 5) {
-        return other.$tag === 5 && _dafny.areEqual(this.variant, other.variant);
-      } else  {
-        return false; // unexpected
-      }
-    }
-    static Default() {
-      return Unions.Problem.create_SameNames();
-    }
-    static Rtd() {
-      return class {
-        static get Default() {
-          return Problem.Default();
-        }
-      };
-    }
-  }
-
-  $module.Planned = class Planned {
-    constructor(tag) {
-      this.$tag = tag;
-    }
-    static create_Planned(union) {
-      let $dt = new Planned(0);
-      $dt.union = union;
-      return $dt;
-    }
-    static create_Rejected(problem) {
-      let $dt = new Planned(1);
-      $dt.problem = problem;
-      return $dt;
-    }
-    get is_Planned() { return this.$tag === 0; }
-    get is_Rejected() { return this.$tag === 1; }
-    get dtor_union() { return this.union; }
-    get dtor_problem() { return this.problem; }
-    toString() {
-      if (this.$tag === 0) {
-        return "Unions.Planned.Planned" + "(" + _dafny.toString(this.union) + ")";
-      } else if (this.$tag === 1) {
-        return "Unions.Planned.Rejected" + "(" + _dafny.toString(this.problem) + ")";
-      } else  {
-        return "<unexpected>";
-      }
-    }
-    equals(other) {
-      if (this === other) {
-        return true;
-      } else if (this.$tag === 0) {
-        return other.$tag === 0 && _dafny.areEqual(this.union, other.union);
-      } else if (this.$tag === 1) {
-        return other.$tag === 1 && _dafny.areEqual(this.problem, other.problem);
-      } else  {
-        return false; // unexpected
-      }
-    }
-    static Default() {
-      return Unions.Planned.create_Planned(UnionSpec.Union.Default());
-    }
-    static Rtd() {
-      return class {
-        static get Default() {
-          return Planned.Default();
-        }
-      };
-    }
-  }
-
-  $module.WriteResult = class WriteResult {
-    constructor(tag) {
-      this.$tag = tag;
-    }
-    static create_Writes(w) {
-      let $dt = new WriteResult(0);
-      $dt.w = w;
-      return $dt;
-    }
-    static create_Bad(problem) {
-      let $dt = new WriteResult(1);
-      $dt.problem = problem;
-      return $dt;
-    }
-    get is_Writes() { return this.$tag === 0; }
-    get is_Bad() { return this.$tag === 1; }
-    get dtor_w() { return this.w; }
-    get dtor_problem() { return this.problem; }
-    toString() {
-      if (this.$tag === 0) {
-        return "Unions.WriteResult.Writes" + "(" + _dafny.toString(this.w) + ")";
-      } else if (this.$tag === 1) {
-        return "Unions.WriteResult.Bad" + "(" + _dafny.toString(this.problem) + ")";
-      } else  {
-        return "<unexpected>";
-      }
-    }
-    equals(other) {
-      if (this === other) {
-        return true;
-      } else if (this.$tag === 0) {
-        return other.$tag === 0 && _dafny.areEqual(this.w, other.w);
-      } else if (this.$tag === 1) {
-        return other.$tag === 1 && _dafny.areEqual(this.problem, other.problem);
-      } else  {
-        return false; // unexpected
-      }
-    }
-    static Default() {
-      return Unions.WriteResult.create_Writes(UnionSpec.Write.Default());
-    }
-    static Rtd() {
-      return class {
-        static get Default() {
-          return WriteResult.Default();
-        }
-      };
-    }
-  }
-
-  $module.WritesResult = class WritesResult {
-    constructor(tag) {
-      this.$tag = tag;
-    }
-    static create_AllWrites(ws) {
-      let $dt = new WritesResult(0);
-      $dt.ws = ws;
-      return $dt;
-    }
-    static create_AnyBad(problem) {
-      let $dt = new WritesResult(1);
-      $dt.problem = problem;
-      return $dt;
-    }
-    get is_AllWrites() { return this.$tag === 0; }
-    get is_AnyBad() { return this.$tag === 1; }
-    get dtor_ws() { return this.ws; }
-    get dtor_problem() { return this.problem; }
-    toString() {
-      if (this.$tag === 0) {
-        return "Unions.WritesResult.AllWrites" + "(" + _dafny.toString(this.ws) + ")";
-      } else if (this.$tag === 1) {
-        return "Unions.WritesResult.AnyBad" + "(" + _dafny.toString(this.problem) + ")";
-      } else  {
-        return "<unexpected>";
-      }
-    }
-    equals(other) {
-      if (this === other) {
-        return true;
-      } else if (this.$tag === 0) {
-        return other.$tag === 0 && _dafny.areEqual(this.ws, other.ws);
-      } else if (this.$tag === 1) {
-        return other.$tag === 1 && _dafny.areEqual(this.problem, other.problem);
-      } else  {
-        return false; // unexpected
-      }
-    }
-    static Default() {
-      return Unions.WritesResult.create_AllWrites(_dafny.Seq.of());
-    }
-    static Rtd() {
-      return class {
-        static get Default() {
-          return WritesResult.Default();
-        }
-      };
-    }
-  }
-  return $module;
-})(); // end of module Unions
 let UriSpec = (function() {
   let $module = {};
 
@@ -14268,6 +14710,1034 @@ let Uris = (function() {
   };
   return $module;
 })(); // end of module Uris
+let TemplateSpec = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "TemplateSpec._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static MuxSegment(s) {
+      if (_dafny.areEqual(s, _dafny.Seq.UnicodeFromString("/"))) {
+        return _dafny.Seq.UnicodeFromString("");
+      } else {
+        return s;
+      }
+    };
+    static MuxSegments(ss) {
+      return _dafny.Seq.Create(new BigNumber((ss).length), ((_0_ss) => function (_1_i) {
+        return TemplateSpec.__default.MuxSegment((_0_ss)[_1_i]);
+      })(ss));
+    };
+    static MuxPath(raw) {
+      if (((new BigNumber((raw).length)).isEqualTo(_dafny.ZERO)) || (!_dafny.areEqual((raw)[_dafny.ZERO], new _dafny.CodePoint('/'.codePointAt(0))))) {
+        return Spec.Option.create_None();
+      } else {
+        let _0_d = UriSpec.__default.DecAll(UriSpec.__default.Split((raw).slice(_dafny.ONE), new _dafny.CodePoint('/'.codePointAt(0))));
+        if ((_0_d).is_None) {
+          return Spec.Option.create_None();
+        } else {
+          return Spec.Option.create_Some(TemplateSpec.__default.MuxSegments((_0_d).dtor_value));
+        }
+      }
+    };
+    static Loose(v) {
+      let _0_dt__update__tmp_h0 = v;
+      let _1_dt__update_hoptional_h0 = true;
+      let _2_dt__update_hchars_h0 = Spec.Option.create_None();
+      return UriSpec.Var.create_Var((_0_dt__update__tmp_h0).dtor_op, (_0_dt__update__tmp_h0).dtor_name, (_0_dt__update__tmp_h0).dtor_explode, _1_dt__update_hoptional_h0, (_0_dt__update__tmp_h0).dtor_shape, _2_dt__update_hchars_h0);
+    };
+    static LooseAll(es) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((es).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of(((((es)[_dafny.ZERO]).is_Hole) ? (UriSpec.Elem.create_Hole(TemplateSpec.__default.Loose(((es)[_dafny.ZERO]).dtor_v))) : ((es)[_dafny.ZERO]))));
+          let _in0 = (es).slice(_dafny.ONE);
+          es = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Prefixed(xs, prefixed) {
+      return _dafny.Quantifier((prefixed).Elements, true, function (_forall_var_0) {
+        let _0_j = _forall_var_0;
+        return !((((prefixed).contains(_0_j)) && ((_0_j).isLessThan(new BigNumber((xs).length)))) && (((xs)[_0_j]).is_Some)) || (TemplateSpec.__default.Short(((xs)[_0_j]).dtor_value));
+      });
+    };
+    static Short(x) {
+      let _source0 = x;
+      {
+        if (_source0.is_Scalar) {
+          let _0_s = (_source0).s;
+          return (new BigNumber((_0_s).length)).isLessThanOrEqualTo(_dafny.ONE);
+        }
+      }
+      {
+        if (_source0.is_Many) {
+          let _1_items = (_source0).items;
+          return _dafny.Quantifier((_1_items).UniqueElements, true, function (_forall_var_0) {
+            let _2_s = _forall_var_0;
+            return !(_dafny.Seq.contains(_1_items, _2_s)) || ((new BigNumber((_2_s).length)).isLessThanOrEqualTo(_dafny.ONE));
+          });
+        }
+      }
+      {
+        let _3_ps = (_source0).pairs;
+        return _dafny.Quantifier((_3_ps).UniqueElements, true, function (_forall_var_1) {
+          let _4_p = _forall_var_1;
+          return !(_dafny.Seq.contains(_3_ps, _4_p)) || ((new BigNumber(((_4_p)[1]).length)).isLessThanOrEqualTo(_dafny.ONE));
+        });
+      }
+    };
+    static RestStart(t) {
+      let _0___accumulator = _dafny.ZERO;
+      TAIL_CALL_START: while (true) {
+        if (((new BigNumber((t).length)).isEqualTo(_dafny.ZERO)) || (((t)[_dafny.ZERO]).is_TRest)) {
+          return (_dafny.ZERO).plus(_0___accumulator);
+        } else {
+          _0___accumulator = (_0___accumulator).plus(_dafny.ONE);
+          let _in0 = (t).slice(_dafny.ONE);
+          t = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Writable(t, path) {
+      return (((_dafny.ZERO).isLessThan(new BigNumber((path).length))) && (_dafny.Quantifier((path).UniqueElements, true, function (_forall_var_0) {
+        let _0_s = _forall_var_0;
+        return !(_dafny.Seq.contains(path, _0_s)) || ((UriSpec.__default.Bytes(_0_s)) && (!_dafny.areEqual(_0_s, _dafny.Seq.UnicodeFromString("/"))));
+      }))) && (_dafny.Quantifier(_dafny.IntegerRange(TemplateSpec.__default.RestStart(t), new BigNumber((path).length)), true, function (_forall_var_1) {
+        let _1_k = _forall_var_1;
+        return !(((TemplateSpec.__default.RestStart(t)).isLessThanOrEqualTo(_1_k)) && ((_1_k).isLessThan(new BigNumber((path).length)))) || ((UriSpec.__default.Carries(UriSpec.Op.create_Reserved(), (path)[_1_k])) && (!_dafny.Seq.contains((path)[_1_k], new _dafny.CodePoint('/'.codePointAt(0)))));
+      }));
+    };
+    static NoSlashSegment(raw) {
+      return (((_dafny.ZERO).isLessThan(new BigNumber((raw).length))) && (_dafny.areEqual((raw)[_dafny.ZERO], new _dafny.CodePoint('/'.codePointAt(0))))) && (_dafny.Quantifier((UriSpec.__default.Split((raw).slice(_dafny.ONE), new _dafny.CodePoint('/'.codePointAt(0)))).UniqueElements, true, function (_forall_var_0) {
+        let _0_s = _forall_var_0;
+        return !(_dafny.Seq.contains(UriSpec.__default.Split((raw).slice(_dafny.ONE), new _dafny.CodePoint('/'.codePointAt(0))), _0_s)) || (!_dafny.areEqual(UriSpec.__default.Dec(_0_s), Spec.Option.create_Some(_dafny.Seq.UnicodeFromString("/"))));
+      }));
+    };
+  };
+  return $module;
+})(); // end of module TemplateSpec
+let Templates = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "Templates._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static Chars(t) {
+      return _dafny.Seq.Create(new BigNumber((t).length), ((_0_t) => function (_1_i) {
+        return Templates.Tok.create_C((_0_t)[_1_i]);
+      })(t));
+    };
+    static Toks(es, j) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((es).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else {
+          let _source0 = (es)[_dafny.ZERO];
+          {
+            if (_source0.is_Lit) {
+              let _1_t = (_source0).text;
+              return _dafny.Seq.Concat(Templates.__default.Chars(_1_t), Templates.__default.Toks((es).slice(_dafny.ONE), j));
+            }
+          }
+          {
+            let _2_v = (_source0).v;
+            return _dafny.Seq.Concat(_dafny.Seq.of(Templates.Tok.create_H(_2_v, j)), Templates.__default.Toks((es).slice(_dafny.ONE), (j).plus(_dafny.ONE)));
+          }
+        }
+      }
+    };
+    static SplitToks(ts) {
+      if ((new BigNumber((ts).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Seq.of(_dafny.Seq.of());
+      } else {
+        let _0_rest = Templates.__default.SplitToks((ts).slice(_dafny.ONE));
+        if (_dafny.areEqual((ts)[_dafny.ZERO], Templates.Tok.create_C(new _dafny.CodePoint('/'.codePointAt(0))))) {
+          return _dafny.Seq.Concat(_dafny.Seq.of(_dafny.Seq.of()), _0_rest);
+        } else {
+          return _dafny.Seq.Concat(_dafny.Seq.of(_dafny.Seq.Concat(_dafny.Seq.of((ts)[_dafny.ZERO]), (_0_rest)[_dafny.ZERO])), (_0_rest).slice(_dafny.ONE));
+        }
+      }
+    };
+    static AllChars(seg) {
+      return _dafny.Quantifier((seg).UniqueElements, true, function (_forall_var_0) {
+        let _0_t = _forall_var_0;
+        return !(_dafny.Seq.contains(seg, _0_t)) || ((_0_t).is_C);
+      });
+    };
+    static Text(seg) {
+      return _dafny.Seq.Create(new BigNumber((seg).length), ((_0_seg) => function (_1_i) {
+        return ((_0_seg)[_1_i]).dtor_c;
+      })(seg));
+    };
+    static Literals(seg) {
+      let _0___accumulator = _dafny.ZERO;
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((seg).length)).isEqualTo(_dafny.ZERO)) {
+          return (_dafny.ZERO).plus(_0___accumulator);
+        } else {
+          _0___accumulator = (_0___accumulator).plus(((((seg)[_dafny.ZERO]).is_C) ? (_dafny.ONE) : (_dafny.ZERO)));
+          let _in0 = (seg).slice(_dafny.ONE);
+          seg = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Classify(seg, prefixed, last) {
+      if (Templates.__default.AllChars(seg)) {
+        let _0_d = UriSpec.__default.Dec(Templates.__default.Text(seg));
+        if ((_0_d).is_Some) {
+          return Spec.Option.create_Some(RouteSpec.TSeg.create_TLit((_0_d).dtor_value));
+        } else {
+          return Spec.Option.create_None();
+        }
+      } else if (((((((new BigNumber((seg).length)).isEqualTo(_dafny.ONE)) && (((seg)[_dafny.ZERO]).is_H)) && (!(prefixed).contains(((seg)[_dafny.ZERO]).dtor_j))) && (!((((seg)[_dafny.ZERO]).dtor_v).dtor_optional))) && (!(((((seg)[_dafny.ZERO]).dtor_v).dtor_shape).is_Fields))) && ((((((seg)[_dafny.ZERO]).dtor_v).dtor_op).is_Simple) || ((((((seg)[_dafny.ZERO]).dtor_v).dtor_op).is_Reserved) && (last)))) {
+        return Spec.Option.create_Some(((((((seg)[_dafny.ZERO]).dtor_v).dtor_op).is_Simple) ? (RouteSpec.TSeg.create_TVar()) : (RouteSpec.TSeg.create_TRest())));
+      } else {
+        return Spec.Option.create_Some(RouteSpec.TSeg.create_TMixed(Templates.__default.Literals(seg), _dafny.Quantifier((seg).UniqueElements, false, function (_exists_var_0) {
+  let _1_t = _exists_var_0;
+  return (_dafny.Seq.contains(seg, _1_t)) && (((_1_t).is_H) && (((((_1_t).dtor_v).dtor_op).is_Segment) || ((((_1_t).dtor_v).dtor_op).is_Reserved)));
+})));
+      }
+    };
+    static ClassifyAll(segs, prefixed) {
+      if ((new BigNumber((segs).length)).isEqualTo(_dafny.ZERO)) {
+        return Spec.Option.create_Some(_dafny.Seq.of());
+      } else {
+        let _0_s = Templates.__default.Classify((segs)[_dafny.ZERO], prefixed, (new BigNumber((segs).length)).isEqualTo(_dafny.ONE));
+        let _1_rest = Templates.__default.ClassifyAll((segs).slice(_dafny.ONE), prefixed);
+        if (((_0_s).is_Some) && ((_1_rest).is_Some)) {
+          return Spec.Option.create_Some(_dafny.Seq.Concat(_dafny.Seq.of((_0_s).dtor_value), (_1_rest).dtor_value));
+        } else {
+          return Spec.Option.create_None();
+        }
+      }
+    };
+    static TemplateOf(es, prefixed) {
+      let _0_segs = Templates.__default.SplitToks(Templates.__default.Toks(es, _dafny.ZERO));
+      if (!_dafny.areEqual((_0_segs)[_dafny.ZERO], _dafny.Seq.of())) {
+        return Spec.Option.create_None();
+      } else {
+        return Templates.__default.ClassifyAll((_0_segs).slice(_dafny.ONE), prefixed);
+      }
+    };
+    static SegmentTexts(es) {
+      let _0_segs = Templates.__default.SplitToks(Templates.__default.Toks(es, _dafny.ZERO));
+      return _dafny.Seq.Create((new BigNumber((_0_segs).length)).minus(_dafny.ONE), ((_1_segs) => function (_2_i) {
+        return ((Templates.__default.AllChars((_1_segs)[(_2_i).plus(_dafny.ONE)])) ? (Spec.Option.create_Some(Templates.__default.Text((_1_segs)[(_2_i).plus(_dafny.ONE)]))) : (Spec.Option.create_None()));
+      })(_0_segs));
+    };
+    static Fill(ts, texts) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((ts).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.UnicodeFromString(""));
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, function () {
+            let _source0 = (ts)[_dafny.ZERO];
+            {
+              if (_source0.is_C) {
+                let _1_c = (_source0).c;
+                return _dafny.Seq.of(_1_c);
+              }
+            }
+            {
+              let _2_j = (_source0).j;
+              if ((_2_j).isLessThan(new BigNumber((texts).length))) {
+                return (texts)[_2_j];
+              } else {
+                return _dafny.Seq.UnicodeFromString("");
+              }
+            }
+          }());
+          let _in0 = (ts).slice(_dafny.ONE);
+          let _in1 = texts;
+          ts = _in0;
+          texts = _in1;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Captured(ts, texts, marks) {
+      return _dafny.Quantifier((ts).UniqueElements, true, function (_forall_var_0) {
+        let _0_t = _forall_var_0;
+        return !(_dafny.Seq.contains(ts, _0_t)) || (!((_0_t).is_H) || ((((_0_t).dtor_j).isLessThan(new BigNumber((texts).length))) && (UriSpec.__default.Captures(Uris.__default.PartOf(UriSpec.Elem.create_Hole((_0_t).dtor_v), marks), (texts)[(_0_t).dtor_j]))));
+      });
+    };
+    static Increasing(ts) {
+      return _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((ts).length)), true, function (_forall_var_0) {
+        let _0_p = _forall_var_0;
+        return _dafny.Quantifier(_dafny.IntegerRange((_0_p).plus(_dafny.ONE), new BigNumber((ts).length)), true, function (_forall_var_1) {
+          let _1_q = _forall_var_1;
+          return !((((((_dafny.ZERO).isLessThanOrEqualTo(_0_p)) && ((_0_p).isLessThan(_1_q))) && ((_1_q).isLessThan(new BigNumber((ts).length)))) && (((ts)[_0_p]).is_H)) && (((ts)[_1_q]).is_H)) || ((((ts)[_0_p]).dtor_j).isLessThan(((ts)[_1_q]).dtor_j));
+        });
+      });
+    };
+    static Holes(es) {
+      let _0___accumulator = _dafny.ZERO;
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((es).length)).isEqualTo(_dafny.ZERO)) {
+          return (_dafny.ZERO).plus(_0___accumulator);
+        } else {
+          _0___accumulator = (_0___accumulator).plus(((((es)[_dafny.ZERO]).is_Hole) ? (_dafny.ONE) : (_dafny.ZERO)));
+          let _in0 = (es).slice(_dafny.ONE);
+          es = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static ValueOf(v, s) {
+      if (_dafny.areEqual(s, _dafny.Seq.UnicodeFromString(""))) {
+        return Spec.Option.create_None();
+      } else {
+        return Spec.Option.create_Some(((((v).dtor_shape).is_One) ? (UriSpec.Value.create_Scalar(s)) : (UriSpec.Value.create_Many(_dafny.Seq.of(s)))));
+      }
+    };
+    static XsFrom(es, j, vals) {
+      let _0___accumulator = _dafny.Seq.of();
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((es).length)).isEqualTo(_dafny.ZERO)) {
+          return _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of());
+        } else if (((es)[_dafny.ZERO]).is_Lit) {
+          let _in0 = (es).slice(_dafny.ONE);
+          let _in1 = j;
+          let _in2 = vals;
+          es = _in0;
+          j = _in1;
+          vals = _in2;
+          continue TAIL_CALL_START;
+        } else {
+          _0___accumulator = _dafny.Seq.Concat(_0___accumulator, _dafny.Seq.of(Templates.__default.ValueOf(((es)[_dafny.ZERO]).dtor_v, (((j).isLessThan(new BigNumber((vals).length))) ? ((vals)[j]) : (_dafny.Seq.UnicodeFromString(""))))));
+          let _in3 = (es).slice(_dafny.ONE);
+          let _in4 = (j).plus(_dafny.ONE);
+          let _in5 = vals;
+          es = _in3;
+          j = _in4;
+          vals = _in5;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Good(x, prefixed, vals, texts) {
+      return !((x).is_H) || (((((((((x).dtor_j).isLessThan(new BigNumber((vals).length))) && (((x).dtor_j).isLessThan(new BigNumber((texts).length)))) && (((((x).dtor_v).dtor_op).is_Simple) || ((((x).dtor_v).dtor_op).is_Reserved))) && (!((((x).dtor_v).dtor_shape).is_Fields))) && (!(prefixed).contains((x).dtor_j))) && (UriSpec.__default.Carries(((x).dtor_v).dtor_op, (vals)[(x).dtor_j]))) && (_dafny.areEqual((texts)[(x).dtor_j], UriSpec.__default.Enc(((x).dtor_v).dtor_op, (vals)[(x).dtor_j]))));
+    };
+  };
+
+  $module.Tok = class Tok {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_C(c) {
+      let $dt = new Tok(0);
+      $dt.c = c;
+      return $dt;
+    }
+    static create_H(v, j) {
+      let $dt = new Tok(1);
+      $dt.v = v;
+      $dt.j = j;
+      return $dt;
+    }
+    get is_C() { return this.$tag === 0; }
+    get is_H() { return this.$tag === 1; }
+    get dtor_c() { return this.c; }
+    get dtor_v() { return this.v; }
+    get dtor_j() { return this.j; }
+    toString() {
+      if (this.$tag === 0) {
+        return "Templates.Tok.C" + "(" + _dafny.toString(this.c) + ")";
+      } else if (this.$tag === 1) {
+        return "Templates.Tok.H" + "(" + _dafny.toString(this.v) + ", " + _dafny.toString(this.j) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.c, other.c);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.v, other.v) && _dafny.areEqual(this.j, other.j);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Templates.Tok.create_C(new _dafny.CodePoint('D'.codePointAt(0)));
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Tok.Default();
+        }
+      };
+    }
+  }
+  return $module;
+})(); // end of module Templates
+let Unions = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "Unions._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static KindsOf(ks, r) {
+      let _0___accumulator = _dafny.Set.fromElements();
+      TAIL_CALL_START: while (true) {
+        let _source0 = r;
+        {
+          if (_source0.is_Codec) {
+            let _1_kinds = (_source0).kinds;
+            return _1_kinds;
+          }
+        }
+        {
+          if (_source0.is_Nullable) {
+            let _2_i = (_source0).inner;
+            return (_dafny.Set.fromElements(UnionSpec.Kind.create_KNull())).Union(Unions.__default.KindsOf(ks, _2_i));
+          }
+        }
+        {
+          let _3_d = (_source0).decl;
+          if ((_3_d).isLessThan(new BigNumber((ks).length))) {
+            return (ks)[_3_d];
+          } else {
+            return _dafny.Set.fromElements();
+          }
+        }
+      }
+    };
+    static KindsOfAny(ks, rs) {
+      if ((new BigNumber((rs).length)).isEqualTo(_dafny.ZERO)) {
+        return _dafny.Set.fromElements();
+      } else {
+        let _0_rest = Unions.__default.KindsOfAny(ks, (rs).slice(_dafny.ONE));
+        return (Unions.__default.KindsOf(ks, (rs)[_dafny.ZERO])).Union(_0_rest);
+      }
+    };
+    static KindsOfDecl(ks, d) {
+      let _source0 = d;
+      {
+        if (_source0.is_Single) {
+          let _0_r = (_source0).r;
+          return Unions.__default.KindsOf(ks, _0_r);
+        }
+      }
+      {
+        let _1_vs = (_source0).variants;
+        return Unions.__default.KindsOfAny(ks, _1_vs);
+      }
+    };
+    static Missing(ks) {
+      let _0___accumulator = _dafny.ZERO;
+      TAIL_CALL_START: while (true) {
+        if ((new BigNumber((ks).length)).isEqualTo(_dafny.ZERO)) {
+          return (_dafny.ZERO).plus(_0___accumulator);
+        } else {
+          _0___accumulator = (_0___accumulator).plus(new BigNumber(((Unions.__default.AllKinds).Difference((ks)[_dafny.ZERO])).length));
+          let _in0 = (ks).slice(_dafny.ONE);
+          ks = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Grow(ks, ds) {
+      return _dafny.Seq.Create(new BigNumber((ds).length), ((_0_ks, _1_ds) => function (_2_d) {
+        return ((_0_ks)[_2_d]).Union(Unions.__default.KindsOfDecl(_0_ks, (_1_ds)[_2_d]));
+      })(ks, ds));
+    };
+    static Settle(ks, ds) {
+      TAIL_CALL_START: while (true) {
+        let _0_next = Unions.__default.Grow(ks, ds);
+        if (_dafny.areEqual(_0_next, ks)) {
+          return ks;
+        } else {
+          let _in0 = _0_next;
+          let _in1 = ds;
+          ks = _in0;
+          ds = _in1;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Kinds(ds) {
+      return Unions.__default.Settle(_dafny.Seq.Create(new BigNumber((ds).length), function (_0_d) {
+        return _dafny.Set.fromElements();
+      }), ds);
+    };
+    static Target(r) {
+      TAIL_CALL_START: while (true) {
+        let _source0 = r;
+        {
+          if (_source0.is_Codec) {
+            return Spec.Option.create_None();
+          }
+        }
+        {
+          if (_source0.is_Nullable) {
+            let _0_i = (_source0).inner;
+            let _in0 = _0_i;
+            r = _in0;
+            continue TAIL_CALL_START;
+          }
+        }
+        {
+          let _1_d = (_source0).decl;
+          return Spec.Option.create_Some(_1_d);
+        }
+      }
+    };
+    static Below(done, r, bound) {
+      return !((Unions.__default.Target(r)).is_Some) || ((((Unions.__default.Target(r)).dtor_value).isLessThan(new BigNumber((done).length))) && (((done)[(Unions.__default.Target(r)).dtor_value]).isLessThan(bound)));
+    };
+    static DeclBelow(done, d, bound) {
+      let _source0 = d;
+      {
+        if (_source0.is_Single) {
+          let _0_r = (_source0).r;
+          return Unions.__default.Below(done, _0_r, bound);
+        }
+      }
+      {
+        let _1_vs = (_source0).variants;
+        return _dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((_1_vs).length)), true, function (_forall_var_0) {
+          let _2_i = _forall_var_0;
+          return !(((_dafny.ZERO).isLessThanOrEqualTo(_2_i)) && ((_2_i).isLessThan(new BigNumber((_1_vs).length)))) || (Unions.__default.Below(done, (_1_vs)[_2_i], bound));
+        });
+      }
+    };
+    static Place(ds, ls, layer, limit) {
+      return _dafny.Seq.Create(new BigNumber((ds).length), ((_0_ls, _1_limit, _2_ds, _3_layer) => function (_4_d) {
+        return ((((_1_limit).isLessThan((_0_ls)[_4_d])) && (Unions.__default.DeclBelow(_0_ls, (_2_ds)[_4_d], _3_layer))) ? (_3_layer) : ((_0_ls)[_4_d]));
+      })(ls, limit, ds, layer));
+    };
+    static Layer(ds, ls, layer, limit) {
+      TAIL_CALL_START: while (true) {
+        if ((limit).isLessThanOrEqualTo(layer)) {
+          return ls;
+        } else {
+          let _in0 = ds;
+          let _in1 = Unions.__default.Place(ds, ls, layer, limit);
+          let _in2 = (layer).plus(_dafny.ONE);
+          let _in3 = limit;
+          ds = _in0;
+          ls = _in1;
+          layer = _in2;
+          limit = _in3;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Layered(ds) {
+      let _0_limit = (new BigNumber((ds).length)).plus(_dafny.ONE);
+      let _1_ls = Unions.__default.Layer(ds, _dafny.Seq.Create(new BigNumber((ds).length), ((_2_limit) => function (_3_d) {
+        return (_2_limit).plus(_dafny.ONE);
+      })(_0_limit)), _dafny.ZERO, _0_limit);
+      if (_dafny.Quantifier(_dafny.IntegerRange(_dafny.ZERO, new BigNumber((ds).length)), true, function (_forall_var_0) {
+        let _4_d = _forall_var_0;
+        return !(((_dafny.ZERO).isLessThanOrEqualTo(_4_d)) && ((_4_d).isLessThan(new BigNumber((ds).length)))) || (Unions.__default.DeclBelow(_1_ls, (ds)[_4_d], (_1_ls)[_4_d]));
+      })) {
+        return Spec.Option.create_Some(_1_ls);
+      } else {
+        return Spec.Option.create_None();
+      }
+    };
+    static Cyclic(ds) {
+      let _0_limit = (new BigNumber((ds).length)).plus(_dafny.ONE);
+      let _1_ls = Unions.__default.Layer(ds, _dafny.Seq.Create(new BigNumber((ds).length), ((_2_limit) => function (_3_d) {
+        return (_2_limit).plus(_dafny.ONE);
+      })(_0_limit)), _dafny.ZERO, _0_limit);
+      return _dafny.Seq.Create(new BigNumber((ds).length), ((_4_ls, _5_ds) => function (_6_d) {
+        return !(Unions.__default.DeclBelow(_4_ls, (_5_ds)[_6_d], (_4_ls)[_6_d]));
+      })(_1_ls, ds));
+    };
+    static Join(a, b) {
+      if (_dafny.areEqual(a, b)) {
+        return a;
+      } else if (((a).is_IsNoObject) || ((b).is_IsNoObject)) {
+        return Unions.Use.create_IsNoObject();
+      } else if ((((a).is_Differs) || ((b).is_Differs)) || (((a).is_IsAbsent) !== ((b).is_IsAbsent))) {
+        return Unions.Use.create_Differs();
+      } else if ((a).is_IsAbsent) {
+        return Unions.Use.create_IsAbsent(true);
+      } else {
+        return Unions.Use.create_IsVariable();
+      }
+    };
+    static UseOf(l) {
+      let _source0 = l;
+      {
+        if (_source0.is_Constant) {
+          let _0_v = (_source0).value;
+          return Unions.Use.create_IsConstant(_0_v);
+        }
+      }
+      {
+        if (_source0.is_Variable) {
+          return Unions.Use.create_IsVariable();
+        }
+      }
+      {
+        if (_source0.is_Undeclared) {
+          let _1_open = (_source0).open;
+          return Unions.Use.create_IsAbsent(_1_open);
+        }
+      }
+      {
+        if (_source0.is_Choice) {
+          let _2_of = (_source0).of;
+          return Unions.__default.UseOfAll(_2_of);
+        }
+      }
+      {
+        return Unions.Use.create_IsNoObject();
+      }
+    };
+    static UseOfAll(ls) {
+      if ((new BigNumber((ls).length)).isEqualTo(_dafny.ZERO)) {
+        return Unions.Use.create_IsNoObject();
+      } else if ((new BigNumber((ls).length)).isEqualTo(_dafny.ONE)) {
+        return Unions.__default.UseOf((ls)[_dafny.ZERO]);
+      } else {
+        return Unions.__default.Join(Unions.__default.UseOf((ls)[_dafny.ZERO]), Unions.__default.UseOfAll((ls).slice(_dafny.ONE)));
+      }
+    };
+    static WriteOf(tag, l, k) {
+      let _source0 = Unions.__default.UseOf(l);
+      {
+        if (_source0.is_IsConstant) {
+          let _0_v = (_source0).value;
+          if (_dafny.areEqual(_0_v, tag)) {
+            return Unions.WriteResult.create_Writes(UnionSpec.Write.create_AsIs());
+          } else {
+            return Unions.WriteResult.create_Bad(Unions.Problem.create_WrongConstant(k));
+          }
+        }
+      }
+      {
+        if (_source0.is_IsVariable) {
+          return Unions.WriteResult.create_Writes(UnionSpec.Write.create_Checked());
+        }
+      }
+      {
+        if (_source0.is_IsAbsent) {
+          let _1_open = (_source0).open;
+          return Unions.WriteResult.create_Writes(UnionSpec.Write.create_Added(_1_open));
+        }
+      }
+      {
+        if (_source0.is_Differs) {
+          return Unions.WriteResult.create_Bad(Unions.Problem.create_SomeDeclare(k));
+        }
+      }
+      {
+        return Unions.WriteResult.create_Bad(Unions.Problem.create_NotAnObject(k));
+      }
+    };
+    static WritesOf(tags, ls, k) {
+      if ((k).isEqualTo(new BigNumber((tags).length))) {
+        return Unions.WritesResult.create_AllWrites(_dafny.Seq.of());
+      } else {
+        let _source0 = Unions.__default.WriteOf((tags)[k], (ls)[k], k);
+        {
+          if (_source0.is_Bad) {
+            let _0_p = (_source0).problem;
+            return Unions.WritesResult.create_AnyBad(_0_p);
+          }
+        }
+        {
+          let _1_w = (_source0).w;
+          let _2_rest = Unions.__default.WritesOf(tags, ls, (k).plus(_dafny.ONE));
+          if ((_2_rest).is_AnyBad) {
+            return _2_rest;
+          } else {
+            return Unions.WritesResult.create_AllWrites(_dafny.Seq.Concat(_dafny.Seq.of(_1_w), (_2_rest).dtor_ws));
+          }
+        }
+      }
+    };
+    static Duplicate(tags, k) {
+      TAIL_CALL_START: while (true) {
+        if ((k).isEqualTo(new BigNumber((tags).length))) {
+          return Spec.Option.create_None();
+        } else if (_dafny.Seq.contains((tags).slice(0, k), (tags)[k])) {
+          return Spec.Option.create_Some(k);
+        } else {
+          let _in0 = tags;
+          let _in1 = (k).plus(_dafny.ONE);
+          tags = _in0;
+          k = _in1;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static PlanOf(prop, envelope, tags, ls, fallback) {
+      let _0_dup = Unions.__default.Duplicate(tags, _dafny.ZERO);
+      if ((_0_dup).is_Some) {
+        return Unions.Planned.create_Rejected(Unions.Problem.create_DuplicateTag((_0_dup).dtor_value));
+      } else if ((envelope).is_Some) {
+        if (_dafny.areEqual((envelope).dtor_value, prop)) {
+          return Unions.Planned.create_Rejected(Unions.Problem.create_SameNames());
+        } else if ((fallback).is_Some) {
+          return Unions.Planned.create_Rejected(Unions.Problem.create_TagLost(new BigNumber((tags).length)));
+        } else {
+          return Unions.Planned.create_Planned(UnionSpec.Union.create_Union(prop, envelope, tags, _dafny.Seq.Create(new BigNumber((tags).length), function (_1_i) {
+  return UnionSpec.Write.create_AsIs();
+}), false));
+        }
+      } else {
+        let _2_ws = Unions.__default.WritesOf(tags, ls, _dafny.ZERO);
+        if ((_2_ws).is_AnyBad) {
+          return Unions.Planned.create_Rejected((_2_ws).dtor_problem);
+        } else if (((fallback).is_Some) && (!((Unions.__default.UseOf((fallback).dtor_value)).is_IsVariable))) {
+          return Unions.Planned.create_Rejected(Unions.Problem.create_TagLost(new BigNumber((tags).length)));
+        } else {
+          return Unions.Planned.create_Planned(UnionSpec.Union.create_Union(prop, envelope, tags, (_2_ws).dtor_ws, (fallback).is_Some));
+        }
+      }
+    };
+    static MayFail(u, k) {
+      return (((u).dtor_envelope).is_None) && ((((new BigNumber(((u).dtor_writes).length)).isLessThanOrEqualTo(k)) || ((((u).dtor_writes)[k]).is_Checked)) || (((((u).dtor_writes)[k]).is_Added) && ((((u).dtor_writes)[k]).dtor_mayHave)));
+    };
+    static get AllKinds() {
+      return _dafny.Set.fromElements(UnionSpec.Kind.create_KObject(), UnionSpec.Kind.create_KArray(), UnionSpec.Kind.create_KString(), UnionSpec.Kind.create_KNumber(), UnionSpec.Kind.create_KBool(), UnionSpec.Kind.create_KNull());
+    };
+  };
+
+  $module.Use = class Use {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_IsConstant(value) {
+      let $dt = new Use(0);
+      $dt.value = value;
+      return $dt;
+    }
+    static create_IsVariable() {
+      let $dt = new Use(1);
+      return $dt;
+    }
+    static create_IsAbsent(open) {
+      let $dt = new Use(2);
+      $dt.open = open;
+      return $dt;
+    }
+    static create_Differs() {
+      let $dt = new Use(3);
+      return $dt;
+    }
+    static create_IsNoObject() {
+      let $dt = new Use(4);
+      return $dt;
+    }
+    get is_IsConstant() { return this.$tag === 0; }
+    get is_IsVariable() { return this.$tag === 1; }
+    get is_IsAbsent() { return this.$tag === 2; }
+    get is_Differs() { return this.$tag === 3; }
+    get is_IsNoObject() { return this.$tag === 4; }
+    get dtor_value() { return this.value; }
+    get dtor_open() { return this.open; }
+    toString() {
+      if (this.$tag === 0) {
+        return "Unions.Use.IsConstant" + "(" + this.value.toVerbatimString(true) + ")";
+      } else if (this.$tag === 1) {
+        return "Unions.Use.IsVariable";
+      } else if (this.$tag === 2) {
+        return "Unions.Use.IsAbsent" + "(" + _dafny.toString(this.open) + ")";
+      } else if (this.$tag === 3) {
+        return "Unions.Use.Differs";
+      } else if (this.$tag === 4) {
+        return "Unions.Use.IsNoObject";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.value, other.value);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && this.open === other.open;
+      } else if (this.$tag === 3) {
+        return other.$tag === 3;
+      } else if (this.$tag === 4) {
+        return other.$tag === 4;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Unions.Use.create_IsConstant(_dafny.Seq.UnicodeFromString(""));
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Use.Default();
+        }
+      };
+    }
+  }
+
+  $module.Problem = class Problem {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_SameNames() {
+      let $dt = new Problem(0);
+      return $dt;
+    }
+    static create_DuplicateTag(variant) {
+      let $dt = new Problem(1);
+      $dt.variant = variant;
+      return $dt;
+    }
+    static create_WrongConstant(variant) {
+      let $dt = new Problem(2);
+      $dt.variant = variant;
+      return $dt;
+    }
+    static create_SomeDeclare(variant) {
+      let $dt = new Problem(3);
+      $dt.variant = variant;
+      return $dt;
+    }
+    static create_NotAnObject(variant) {
+      let $dt = new Problem(4);
+      $dt.variant = variant;
+      return $dt;
+    }
+    static create_TagLost(variant) {
+      let $dt = new Problem(5);
+      $dt.variant = variant;
+      return $dt;
+    }
+    get is_SameNames() { return this.$tag === 0; }
+    get is_DuplicateTag() { return this.$tag === 1; }
+    get is_WrongConstant() { return this.$tag === 2; }
+    get is_SomeDeclare() { return this.$tag === 3; }
+    get is_NotAnObject() { return this.$tag === 4; }
+    get is_TagLost() { return this.$tag === 5; }
+    get dtor_variant() { return this.variant; }
+    toString() {
+      if (this.$tag === 0) {
+        return "Unions.Problem.SameNames";
+      } else if (this.$tag === 1) {
+        return "Unions.Problem.DuplicateTag" + "(" + _dafny.toString(this.variant) + ")";
+      } else if (this.$tag === 2) {
+        return "Unions.Problem.WrongConstant" + "(" + _dafny.toString(this.variant) + ")";
+      } else if (this.$tag === 3) {
+        return "Unions.Problem.SomeDeclare" + "(" + _dafny.toString(this.variant) + ")";
+      } else if (this.$tag === 4) {
+        return "Unions.Problem.NotAnObject" + "(" + _dafny.toString(this.variant) + ")";
+      } else if (this.$tag === 5) {
+        return "Unions.Problem.TagLost" + "(" + _dafny.toString(this.variant) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0;
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.variant, other.variant);
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.variant, other.variant);
+      } else if (this.$tag === 3) {
+        return other.$tag === 3 && _dafny.areEqual(this.variant, other.variant);
+      } else if (this.$tag === 4) {
+        return other.$tag === 4 && _dafny.areEqual(this.variant, other.variant);
+      } else if (this.$tag === 5) {
+        return other.$tag === 5 && _dafny.areEqual(this.variant, other.variant);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Unions.Problem.create_SameNames();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Problem.Default();
+        }
+      };
+    }
+  }
+
+  $module.Planned = class Planned {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Planned(union) {
+      let $dt = new Planned(0);
+      $dt.union = union;
+      return $dt;
+    }
+    static create_Rejected(problem) {
+      let $dt = new Planned(1);
+      $dt.problem = problem;
+      return $dt;
+    }
+    get is_Planned() { return this.$tag === 0; }
+    get is_Rejected() { return this.$tag === 1; }
+    get dtor_union() { return this.union; }
+    get dtor_problem() { return this.problem; }
+    toString() {
+      if (this.$tag === 0) {
+        return "Unions.Planned.Planned" + "(" + _dafny.toString(this.union) + ")";
+      } else if (this.$tag === 1) {
+        return "Unions.Planned.Rejected" + "(" + _dafny.toString(this.problem) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.union, other.union);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.problem, other.problem);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Unions.Planned.create_Planned(UnionSpec.Union.Default());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Planned.Default();
+        }
+      };
+    }
+  }
+
+  $module.WriteResult = class WriteResult {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Writes(w) {
+      let $dt = new WriteResult(0);
+      $dt.w = w;
+      return $dt;
+    }
+    static create_Bad(problem) {
+      let $dt = new WriteResult(1);
+      $dt.problem = problem;
+      return $dt;
+    }
+    get is_Writes() { return this.$tag === 0; }
+    get is_Bad() { return this.$tag === 1; }
+    get dtor_w() { return this.w; }
+    get dtor_problem() { return this.problem; }
+    toString() {
+      if (this.$tag === 0) {
+        return "Unions.WriteResult.Writes" + "(" + _dafny.toString(this.w) + ")";
+      } else if (this.$tag === 1) {
+        return "Unions.WriteResult.Bad" + "(" + _dafny.toString(this.problem) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.w, other.w);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.problem, other.problem);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Unions.WriteResult.create_Writes(UnionSpec.Write.Default());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return WriteResult.Default();
+        }
+      };
+    }
+  }
+
+  $module.WritesResult = class WritesResult {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_AllWrites(ws) {
+      let $dt = new WritesResult(0);
+      $dt.ws = ws;
+      return $dt;
+    }
+    static create_AnyBad(problem) {
+      let $dt = new WritesResult(1);
+      $dt.problem = problem;
+      return $dt;
+    }
+    get is_AllWrites() { return this.$tag === 0; }
+    get is_AnyBad() { return this.$tag === 1; }
+    get dtor_ws() { return this.ws; }
+    get dtor_problem() { return this.problem; }
+    toString() {
+      if (this.$tag === 0) {
+        return "Unions.WritesResult.AllWrites" + "(" + _dafny.toString(this.ws) + ")";
+      } else if (this.$tag === 1) {
+        return "Unions.WritesResult.AnyBad" + "(" + _dafny.toString(this.problem) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.ws, other.ws);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && _dafny.areEqual(this.problem, other.problem);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return Unions.WritesResult.create_AllWrites(_dafny.Seq.of());
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return WritesResult.Default();
+        }
+      };
+    }
+  }
+  return $module;
+})(); // end of module Unions
 let Validate = (function() {
   let $module = {};
 
@@ -14508,6 +15978,377 @@ let Validate = (function() {
   }
   return $module;
 })(); // end of module Validate
+let ValueSpec = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "ValueSpec._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static IsFloat(r) {
+      return ((r).is_Number) && (((r).dtor_t).is_GoFloat);
+    };
+    static Abs(x) {
+      if ((x).isLessThan(new _dafny.BigRational(new BigNumber("0")))) {
+        return (new _dafny.BigRational(new BigNumber("0"))).minus(x);
+      } else {
+        return x;
+      }
+    };
+    static Digits(c) {
+      let _0___accumulator = _dafny.ZERO;
+      TAIL_CALL_START: while (true) {
+        if ((c).isEqualTo(_dafny.ZERO)) {
+          return (_dafny.ZERO).plus(_0___accumulator);
+        } else {
+          _0___accumulator = (_0___accumulator).plus(_dafny.ONE);
+          let _in0 = _dafny.EuclideanDivision(c, new BigNumber(10));
+          c = _in0;
+          continue TAIL_CALL_START;
+        }
+      }
+    };
+    static Dec128Accepts(n, exp) {
+      return ((n).isLessThanOrEqualTo(new BigNumber(34))) && (((n).isEqualTo(_dafny.ZERO)) || ((((exp).minus(_dafny.ONE)).isLessThanOrEqualTo(new BigNumber(6144))) && ((new BigNumber(-6176)).isLessThanOrEqualTo((exp).minus(n)))));
+    };
+  };
+
+  $module.GoNum = class GoNum {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_Num(y) {
+      let $dt = new GoNum(0);
+      $dt.y = y;
+      return $dt;
+    }
+    static create_NotFinite() {
+      let $dt = new GoNum(1);
+      return $dt;
+    }
+    get is_Num() { return this.$tag === 0; }
+    get is_NotFinite() { return this.$tag === 1; }
+    get dtor_y() { return this.y; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValueSpec.GoNum.Num" + "(" + _dafny.toString(this.y) + ")";
+      } else if (this.$tag === 1) {
+        return "ValueSpec.GoNum.NotFinite";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.y, other.y);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValueSpec.GoNum.create_Num(_dafny.BigRational.ZERO);
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return GoNum.Default();
+        }
+      };
+    }
+  }
+
+  $module.Check = class Check {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_NoCheck() {
+      let $dt = new Check(0);
+      return $dt;
+    }
+    static create_Finite() {
+      let $dt = new Check(1);
+      return $dt;
+    }
+    static create_SafeRange() {
+      let $dt = new Check(2);
+      return $dt;
+    }
+    static create_Dec128() {
+      let $dt = new Check(3);
+      return $dt;
+    }
+    get is_NoCheck() { return this.$tag === 0; }
+    get is_Finite() { return this.$tag === 1; }
+    get is_SafeRange() { return this.$tag === 2; }
+    get is_Dec128() { return this.$tag === 3; }
+    static get AllSingletonConstructors() {
+      return this.AllSingletonConstructors_();
+    }
+    static *AllSingletonConstructors_() {
+      yield Check.create_NoCheck();
+      yield Check.create_Finite();
+      yield Check.create_SafeRange();
+      yield Check.create_Dec128();
+    }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValueSpec.Check.NoCheck";
+      } else if (this.$tag === 1) {
+        return "ValueSpec.Check.Finite";
+      } else if (this.$tag === 2) {
+        return "ValueSpec.Check.SafeRange";
+      } else if (this.$tag === 3) {
+        return "ValueSpec.Check.Dec128";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0;
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else if (this.$tag === 2) {
+        return other.$tag === 2;
+      } else if (this.$tag === 3) {
+        return other.$tag === 3;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValueSpec.Check.create_NoCheck();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Check.Default();
+        }
+      };
+    }
+  }
+
+  $module.Lit = class Lit {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_LString(s) {
+      let $dt = new Lit(0);
+      $dt.s = s;
+      return $dt;
+    }
+    static create_LBool(b) {
+      let $dt = new Lit(1);
+      $dt.b = b;
+      return $dt;
+    }
+    static create_LInt(i) {
+      let $dt = new Lit(2);
+      $dt.i = i;
+      return $dt;
+    }
+    static create_LFloat(x) {
+      let $dt = new Lit(3);
+      $dt.x = x;
+      return $dt;
+    }
+    get is_LString() { return this.$tag === 0; }
+    get is_LBool() { return this.$tag === 1; }
+    get is_LInt() { return this.$tag === 2; }
+    get is_LFloat() { return this.$tag === 3; }
+    get dtor_s() { return this.s; }
+    get dtor_b() { return this.b; }
+    get dtor_i() { return this.i; }
+    get dtor_x() { return this.x; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValueSpec.Lit.LString" + "(" + this.s.toVerbatimString(true) + ")";
+      } else if (this.$tag === 1) {
+        return "ValueSpec.Lit.LBool" + "(" + _dafny.toString(this.b) + ")";
+      } else if (this.$tag === 2) {
+        return "ValueSpec.Lit.LInt" + "(" + _dafny.toString(this.i) + ")";
+      } else if (this.$tag === 3) {
+        return "ValueSpec.Lit.LFloat" + "(" + _dafny.toString(this.x) + ")";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0 && _dafny.areEqual(this.s, other.s);
+      } else if (this.$tag === 1) {
+        return other.$tag === 1 && this.b === other.b;
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.i, other.i);
+      } else if (this.$tag === 3) {
+        return other.$tag === 3 && _dafny.areEqual(this.x, other.x);
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValueSpec.Lit.create_LString(_dafny.Seq.UnicodeFromString(""));
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Lit.Default();
+        }
+      };
+    }
+  }
+
+  $module.Base = class Base {
+    constructor(tag) {
+      this.$tag = tag;
+    }
+    static create_BString() {
+      let $dt = new Base(0);
+      return $dt;
+    }
+    static create_BBool() {
+      let $dt = new Base(1);
+      return $dt;
+    }
+    static create_BInt(k) {
+      let $dt = new Base(2);
+      $dt.k = k;
+      return $dt;
+    }
+    static create_BFloat64() {
+      let $dt = new Base(3);
+      return $dt;
+    }
+    get is_BString() { return this.$tag === 0; }
+    get is_BBool() { return this.$tag === 1; }
+    get is_BInt() { return this.$tag === 2; }
+    get is_BFloat64() { return this.$tag === 3; }
+    get dtor_k() { return this.k; }
+    toString() {
+      if (this.$tag === 0) {
+        return "ValueSpec.Base.BString";
+      } else if (this.$tag === 1) {
+        return "ValueSpec.Base.BBool";
+      } else if (this.$tag === 2) {
+        return "ValueSpec.Base.BInt" + "(" + _dafny.toString(this.k) + ")";
+      } else if (this.$tag === 3) {
+        return "ValueSpec.Base.BFloat64";
+      } else  {
+        return "<unexpected>";
+      }
+    }
+    equals(other) {
+      if (this === other) {
+        return true;
+      } else if (this.$tag === 0) {
+        return other.$tag === 0;
+      } else if (this.$tag === 1) {
+        return other.$tag === 1;
+      } else if (this.$tag === 2) {
+        return other.$tag === 2 && _dafny.areEqual(this.k, other.k);
+      } else if (this.$tag === 3) {
+        return other.$tag === 3;
+      } else  {
+        return false; // unexpected
+      }
+    }
+    static Default() {
+      return ValueSpec.Base.create_BString();
+    }
+    static Rtd() {
+      return class {
+        static get Default() {
+          return Base.Default();
+        }
+      };
+    }
+  }
+  return $module;
+})(); // end of module ValueSpec
+let Values = (function() {
+  let $module = {};
+
+  $module.__default = class __default {
+    constructor () {
+      this._tname = "Values._default";
+    }
+    _parentTraits() {
+      return [];
+    }
+    static CheckOf(s, r) {
+      if (ValueSpec.__default.IsFloat(r)) {
+        return ValueSpec.Check.create_Finite();
+      } else {
+        let _source0 = s;
+        {
+          if (_source0.is_SafeInt) {
+            return ValueSpec.Check.create_SafeRange();
+          }
+        }
+        {
+          if (_source0.is_Decimal128) {
+            return ValueSpec.Check.create_Dec128();
+          }
+        }
+        {
+          return ValueSpec.Check.create_NoCheck();
+        }
+      }
+    };
+    static FitsInt(k, i) {
+      return ((GoModel.__default.Lo(k)).isLessThanOrEqualTo(i)) && ((i).isLessThanOrEqualTo(GoModel.__default.Hi(k)));
+    };
+    static EnumBase(ls) {
+      if (_dafny.Quantifier((ls).UniqueElements, true, function (_forall_var_0) {
+        let _0_l = _forall_var_0;
+        return !(_dafny.Seq.contains(ls, _0_l)) || ((_0_l).is_LString);
+      })) {
+        return Spec.Option.create_Some(ValueSpec.Base.create_BString());
+      } else if (_dafny.Quantifier((ls).UniqueElements, true, function (_forall_var_1) {
+        let _1_l = _forall_var_1;
+        return !(_dafny.Seq.contains(ls, _1_l)) || ((_1_l).is_LBool);
+      })) {
+        return Spec.Option.create_Some(ValueSpec.Base.create_BBool());
+      } else if (_dafny.Quantifier((ls).UniqueElements, true, function (_forall_var_2) {
+        let _2_l = _forall_var_2;
+        return !(_dafny.Seq.contains(ls, _2_l)) || ((_2_l).is_LInt);
+      })) {
+        if (_dafny.Quantifier((ls).UniqueElements, true, function (_forall_var_3) {
+          let _3_l = _forall_var_3;
+          return !(_dafny.Seq.contains(ls, _3_l)) || (Values.__default.FitsInt(GoModel.IntKind.create_Int64(), (_3_l).dtor_i));
+        })) {
+          return Spec.Option.create_Some(ValueSpec.Base.create_BInt(GoModel.IntKind.create_Int64()));
+        } else if (_dafny.Quantifier((ls).UniqueElements, true, function (_forall_var_4) {
+          let _4_l = _forall_var_4;
+          return !(_dafny.Seq.contains(ls, _4_l)) || (Values.__default.FitsInt(GoModel.IntKind.create_Uint64(), (_4_l).dtor_i));
+        })) {
+          return Spec.Option.create_Some(ValueSpec.Base.create_BInt(GoModel.IntKind.create_Uint64()));
+        } else {
+          return Spec.Option.create_None();
+        }
+      } else if (_dafny.Quantifier((ls).UniqueElements, true, function (_forall_var_5) {
+        let _5_l = _forall_var_5;
+        return !(_dafny.Seq.contains(ls, _5_l)) || (((_5_l).is_LFloat) || (((_5_l).is_LInt) && ((((_dafny.ZERO).minus(Spec.__default.Pow2(new BigNumber(53)))).isLessThanOrEqualTo((_5_l).dtor_i)) && (((_5_l).dtor_i).isLessThanOrEqualTo(Spec.__default.Pow2(new BigNumber(53)))))));
+      })) {
+        return Spec.Option.create_Some(ValueSpec.Base.create_BFloat64());
+      } else {
+        return Spec.Option.create_None();
+      }
+    };
+  };
+  return $module;
+})(); // end of module Values
 let _module = (function() {
   let $module = {};
 
@@ -14515,5 +16356,5 @@ let _module = (function() {
 })(); // end of module _module
 
 // The compiled modules, for src/verified/*.ts.
-const dafny: any = { _dafny, Spec, GoModel, Lower, Merge, RouteSpec, Routes, ValidateSpec, Validate, UnionSpec, Unions, RegexSpec, Regex, HandlerSpec, Handler, DefaultsSpec, Defaults, ObjectSpec, Objects, UriSpec, Uris, ScalarSpec, Scalars };
+const dafny: any = { _dafny, Spec, GoModel, Lower, Merge, RouteSpec, Routes, ValidateSpec, Validate, UnionSpec, Unions, RegexSpec, Regex, HandlerSpec, Handler, DefaultsSpec, Defaults, ObjectSpec, Objects, UriSpec, Uris, ScalarSpec, Scalars, ValueSpec, Values, TemplateSpec, Templates, RegexTextSpec, RegexText };
 export default dafny;

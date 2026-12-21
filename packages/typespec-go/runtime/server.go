@@ -64,12 +64,17 @@ func (w *deferredHeaders) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// SetResponseHeader rejects invalid field values before net/http can discard or rewrite them.
+// SetResponseHeader rejects field values that would not arrive as they are: control characters,
+// which net/http discards or rewrites, and spaces or tabs at either end, which the recipient
+// removes (RFC 9110 5.5).
 func SetResponseHeader(h http.Header, name, value string) error {
 	for i := range len(value) {
 		if value[i] == 0x7f || value[i] < 0x20 && value[i] != '\t' {
 			return fmt.Errorf("invalid value for response header %q", name)
 		}
+	}
+	if strings.Trim(value, " \t") != value {
+		return fmt.Errorf("the value of response header %q has spaces or tabs at its ends, which a recipient removes", name)
 	}
 	h.Set(name, value)
 	return nil
@@ -491,6 +496,29 @@ func DefaultResponseErrorHandler(w http.ResponseWriter, r *http.Request, err err
 // ---------------------------------------------------------------------------------------------
 // parameters (built on the ogen uri codec)
 
+// Routable wraps a handler registered on http.ServeMux: a request with a path segment that is an
+// escaped slash ("%2F") is answered with 404 Not Found. ServeMux reads such a segment as a
+// trailing slash, so it would pick the pattern of another path.
+func Routable(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if SlashSegment(r.URL.EscapedPath()) {
+			http.NotFound(w, r)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// SlashSegment reports whether a segment of the escaped path unescapes to a single slash.
+func SlashSegment(path string) bool {
+	for _, s := range strings.Split(path, "/") {
+		if len(s) == 3 && s[0] == '%' && s[1] == '2' && (s[2] == 'F' || s[2] == 'f') {
+			return true
+		}
+	}
+	return false
+}
+
 // MatchesRoute reports whether an escaped request path matches a pattern of http.ServeMux (its
 // path, without a method) as ServeMux matches it: literal segments are compared unescaped, {x}
 // matches one non-empty segment, and a final {x...} the rest of the path.
@@ -668,7 +696,9 @@ func DecodeHeaderValue[T any](h http.Header, name string, tc TextCodec[T]) (v T,
 	return v, true, err
 }
 
-// DecodeHeaderArray decodes a comma-separated (simple style) array header.
+// DecodeHeaderArray decodes a comma-separated array header as a list of RFC 9110 (5.6.1): the
+// elements of all its lines, without the spaces and tabs around them. Empty elements are not
+// elements, so the items are the same however proxies split or combine the lines.
 func DecodeHeaderArray[T any](h http.Header, name string, tc TextCodec[T]) ([]T, bool, error) {
 	vals := h.Values(name)
 	if len(vals) == 0 {
@@ -676,11 +706,12 @@ func DecodeHeaderArray[T any](h http.Header, name string, tc TextCodec[T]) ([]T,
 	}
 	out := []T{}
 	for _, line := range vals {
-		if strings.TrimSpace(line) == "" {
-			continue // a list without items
-		}
 		for _, s := range strings.Split(line, ",") {
-			v, err := tc.parse(strings.TrimSpace(s))
+			s = strings.Trim(s, " \t")
+			if s == "" {
+				continue
+			}
+			v, err := tc.parse(s)
 			if err != nil {
 				return nil, true, err
 			}
@@ -724,7 +755,8 @@ func DecodeCookieArray[T any](r *http.Request, name string, tc TextCodec[T]) ([]
 }
 
 // FormatHeaderArray formats an array header value in simple style. An item that the list cannot
-// carry is an error: one with a comma or with spaces around it, or a single empty one.
+// carry is an error: an empty one, which is not a list element, or one with a comma or with
+// spaces or tabs at its ends.
 func FormatHeaderArray[T any](xs []T, tc TextCodec[T]) (string, error) {
 	parts := make([]string, len(xs))
 	for i, x := range xs {
@@ -732,7 +764,7 @@ func FormatHeaderArray[T any](xs []T, tc TextCodec[T]) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if strings.Contains(s, ",") || strings.TrimSpace(s) != s || s == "" && len(xs) == 1 {
+		if s == "" || strings.Contains(s, ",") || strings.Trim(s, " \t") != s {
 			return "", fmt.Errorf("[%d]: a comma-separated header cannot carry the item %q", i, s)
 		}
 		parts[i] = s

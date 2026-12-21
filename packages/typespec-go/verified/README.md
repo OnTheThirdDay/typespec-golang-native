@@ -59,6 +59,14 @@ it and on the scalars it extends.
 - `PatternsAreFaithful`: the theorems about validation assume that generated code tests the
   declared patterns (`RegexFaithful`). This proves the assumption for `Translate`.
 
+`RegexText.Print` writes the Go expression as text. `RegexTextSpec.GoReads` is a model of how
+Go's `regexp/syntax` reads that text.
+
+- `PrintCorrect`: Go reads the text of an expression that compiles as an expression that also
+  compiles and matches the same strings.
+- `TranslatedText`: so the text in the generated code compiles, and matches exactly the strings
+  that the declared pattern matches.
+
 **Validation of whole values.** `Validate` generates the body of every `ValidateWith` method: which
 fields, items, entries and variants it visits, under which path, and what it leaves out because
 nothing there can be violated. `Validate.ValidationCorrect` states the following. Take:
@@ -98,6 +106,22 @@ text comes before an expression with literal text around it, then a variable, th
 path. Operations with literal query values come before the same path without them.
 
 If no plan is found, the emitter reports a diagnostic.
+
+**The routes of URI templates.** `Templates.TemplateOf` splits a URI template into the segments
+the route planner sees. Its two theorems prove what the route theorem assumes of the generated
+tests (`RouteSpec.Consistent`):
+
+- `AcceptsOnlyPattern`: the regular expression of a template such as `/files/{name}.json` accepts
+  only paths that its `ServeMux` pattern matches.
+- `PlainExact`: a template that runs without a test (literal segments, `{x}` alone in a segment, a
+  final `{+x}`) can write every path its pattern matches. Values may be empty and have any
+  characters, since their type is checked after the route. A variable with a prefix modifier
+  (`{x:3}`) is taken at its shortest prefix. A final `{+x}` cannot write `?`, `#`, an escape or a
+  slash inside a segment: the server accepts such text there anyway.
+
+`ServeMux` reads a segment `%2F` as a trailing slash, so it would pick the pattern of another
+path. The generated server answers 404 for such a path before any operation runs
+(`tsgo.Routable`).
 
 **Handlers.** `Handler.Plan` gives the steps of the HTTP handler of an operation, in order.
 `Handler.HandlerCorrect`: for every operation and every request, the steps do exactly what
@@ -212,6 +236,32 @@ and durations written as numbers. `ScalarSpec` states the values of each TypeSpe
 - `AgreesWithValidation`: the decoded value is the one `GoModel.Decodes` gives, so the
   constraint proofs check the number that was sent.
 
+**Values.** `Values` chooses the check that a numeric scalar needs beyond its Go type, and the Go
+type of the members of enums and literal types.
+
+- `ChecksExact`: a Go value passes the generated check exactly when it is a value of the scalar.
+  Floats refuse NaN and infinities, `safeint` holds to ±(2^53 − 1), and a `decimal128` must fit 34
+  digits and the exponent range of IEEE 754 decimal128.
+- `EnumExact`: the Go type of an enum or literal type (`int64`, `uint64` or `float64`) holds every
+  member exactly. No member is rounded, and the Go compiler refuses none.
+- `EnumTotal`: strings, booleans, and integers that all fit `int64` or all fit `uint64` always get
+  a type. Other sets get a diagnostic.
+
+**Headers, cookies and forms.** `ParamSpec` states what RFC 9110 says a list header means, and
+what the runtime's readers and writers do.
+
+- `ListCorrect`: an array header reads as the elements of its lines joined with ", ". Empty
+  elements are ignored, and spaces and tabs around elements are removed. The result is the same
+  however proxies split or combine the lines (`CombineInvariant`), and net/http's trimming changes
+  nothing.
+- `ArrayReadBack` and `ValueReadBack`: what Go writes in a header reads back as the same items or
+  value. `ArrayRefusal` and `ValueRefusal`: Go refuses to write only what no header can carry.
+- `CookieReadBack`: an array a client sends in a cookie reads back as the same items.
+  `CookieNeverEmpty`: no cookie reads as an empty array.
+- `FormRoundTrip`: every value Go writes in a form body reads back as itself.
+  `FormNothingIgnored`: a field reads as a value only when the body holds exactly the pairs that
+  value writes. `FormNeverEmpty`: no body reads as an empty array, so the writer refuses one.
+
 ### What the constraints mean
 
 `Spec.dfy` is the specification. It follows JSON Schema 2020-12:
@@ -286,6 +336,17 @@ In the URI templates:
   (`?debug=1`), two exploded objects took each other's names, and two open records both took
   every name.
 - **Header arrays.** Items with a comma were written as they were, so the reader split them.
+- **A path that reached the wrong operation.** `/x/%2F` reached the operation of `/x/` (the pattern
+  `/x/{$}`), because `ServeMux` reads the segment `%2F` as a trailing slash.
+
+In the headers and forms:
+
+- **Header arrays read wrongly.** Empty elements (`a, ,b`) were read as items, and items lost
+  Unicode spaces other than space and tab at their ends.
+- **Values that changed on the way.** An empty item, or an item or header value with spaces at its
+  ends, was written, and the recipient read another value. They are now refused.
+- **An empty array in a form body** was written as nothing, and read back as absent. It is now
+  refused.
 
 In the numbers:
 
@@ -323,7 +384,7 @@ In the defaults:
 - **Defaults that were not applied**: those inside a model used as a parameter or as a part of a
   multipart body.
 
-The proofs of handlers found no wrong result. The proofs of whole values found none either. They
+The proofs of handlers, and of the printer of regular expressions, found no wrong result. The proofs of whole values found none either. They
 did show calls and loops over types with nothing to check, which are no longer generated.
 
 To check that the theorems are not weaker than they read, `tools/dafny/mutants.json` lists bugs to
@@ -357,39 +418,49 @@ still passes.
 | `Uris.dfy` | The plan of a path (`Plan`, `PartsOf`), the segment of a simple route (`SegmentIndex`), the names of query objects (`NamesFor`), and the proofs. | No: proven. |
 | `ScalarSpec.dfy` | The values of numeric scalars (`Domain`), and what the codecs read and write (`Decode`, `Writes`). | Yes: specification, and model of `runtime/codec.go` and `runtime/scalars.go`. |
 | `Scalars.dfy` | The Go type and codec of each number (`Plan`) and the proofs. | No: proven. |
+| `ValueSpec.dfy` | The Go values of a number (`GoNum`), what the checks accept (`Accepts`), the digits `tsgo` reads from a decimal (`Parts`), and which members a Go type holds exactly (`HeldExactly`). | Yes: specification, and model of `runtime/validate.go`. |
+| `Values.dfy` | The check of each scalar (`CheckOf`), the Go type of enum members (`EnumBase`), and the proofs. | No: proven. |
+| `ParamSpec.dfy` | What a list header means (RFC 9110), and what the readers and writers of headers, cookies and form bodies do. | Yes: specification, and model of `runtime/server.go` and the generated form writer. |
+| `Params.dfy` | The proofs. | No: proven. |
+| `TemplateSpec.dfy` | How `ServeMux` sees the path of a request (`MuxPath`), and the paths a template can write (`Loose`, `Prefixed`, `Writable`). | Yes: specification, and model of `ServeMux`. |
+| `Templates.dfy` | The segments of a template (`TemplateOf`) and the proofs. | No: proven. |
+| `RegexTextSpec.dfy` | How Go's `regexp/syntax` reads the text of an expression (`GoReads`). | Yes: model of Go's parser. |
+| `RegexText.dfy` | The printer (`Print`) and the proofs. | No: proven. |
 | `../src/verified/dafny.generated.ts` | The modules above compiled to JavaScript, with the Dafny runtime. Generated; do not edit. | Dafny's compiler. |
-| `../src/verified/constraints.ts`, `validate.ts`, `routes.ts`, `unions.ts`, `regex.ts`, `handler.ts`, `defaults.ts`, `objects.ts`, `uris.ts`, `scalars.ts` | Convert the emitter's values to Dafny's and back. | Yes. |
-| `../src/regex.ts` | Parses a pattern (with `@eslint-community/regexpp`), resolves `\s`, `\p{…}` and classes that use them to code points with the JavaScript engine, and prints the Go expression. | Yes. |
+| `../src/verified/constraints.ts`, `validate.ts`, `routes.ts`, `unions.ts`, `regex.ts`, `handler.ts`, `defaults.ts`, `objects.ts`, `uris.ts`, `scalars.ts`, `values.ts`, `templates.ts` | Convert the emitter's values to Dafny's and back. | Yes. |
+| `../src/regex.ts` | Parses a pattern (with `@eslint-community/regexpp`), and resolves `\s`, `\p{…}` and classes that use them to code points with the JavaScript engine. | Yes. |
 | `../src/validation.ts` | Describes each declaration to `Validate` (`declShape`) and prints its statements. | Yes. |
 | `../src/objects.ts` | Describes each model to `Objects`, and prints its statements. | Yes. |
 | `../src/defaults.ts` | Describes the types and the default values to `Defaults`, and prints its statements. | Yes. |
 | `../src/unions.ts`, `emitUnion` and `emitDiscriminatedUnion` (`../src/declgen.ts`) | Describe the types of a union to `Unions`, and print its methods. | Yes. |
 | `../src/uris.ts` | Describes the variables of a path to `Uris` (their characters and shapes), and prints the regular expression and the query names. | Yes. |
 | `GoModelGenerator.stdScalar` (`../src/model.ts`) | Prints the Go type and codec of the plan of `Scalars`. | Yes. |
-| `GoServerGenerator` (`../src/server.ts`) | Splits each URI template into segments for `Routes`, and prints the patterns, the dispatchers, the tests of complex templates and the steps of each handler (`emitHandlerStep`). | Yes. |
+| `GoServerGenerator` (`../src/server.ts`) | Describes each URI template to `Templates` and the operations to `Routes`, and prints the patterns, the dispatchers, the tests of complex templates, the form writer and the steps of each handler (`emitHandlerStep`). | Yes. |
 | `GoModelGenerator.emitConstraintChecks` and `mergeConstraints` (`../src/model.ts`) | Prints each `Check` as the helper call `GoModel` describes; maps merged bounds back to the emitter's values. | Yes. |
 
 The trusted parts are these:
 
 - the specification;
 - the models of the runtime helpers, UTF-8, JSON, the generated statements, unions, regular
-  expressions, `ServeMux`, the readers of paths and queries, and the codecs of numbers;
+  expressions and Go's parser of them, `ServeMux`, the readers of paths, queries, headers,
+  cookies and forms, and the codecs of numbers;
 - the glue and the printers;
-- the Dafny toolchain.
+- the Dafny toolchain. Dafny 4.11's automatic induction for lemmas has proven a false lemma
+  (`tools/dafny/induction-unsound.dfy` proves `false` with it). The proofs turn it off
+  (`manual-lemma-induction` in `dfyconfig.toml`) and write out every induction step.
 
 Each piece is small and mirrors the code it describes, so it can be checked by reading.
 
 ## What is not proven (yet)
 
-- **Parsing and printing patterns.** The theorems are about syntax trees. The parser, the code
-  points of `\s` and `\p{…}`, and the printed text are tested, not proven.
+- **Parsing patterns.** The theorems start from the syntax tree of the pattern. The parser and the
+  code points of `\s` and `\p{…}` are tested, not proven.
 - **Checks other than declared constraints.** Where they run is proven; what they check is not.
-  These are literal and enum values, finite floats, `safeint`, `decimal128`, URLs, the
-  discriminator of a union value, and the application's own checks (`validation-hooks`).
+  These are URLs, the discriminator of a union value, and the application's own checks
+  (`validation-hooks`).
 - **Requests outside the route theorem.** `ServeMux` first cleans paths such as `/a//b` and
   redirects. When no operation accepts a request, the response can be a 404, a 405 or a redirect.
-- **Complex templates.** The route theorem takes as given that the test of a template such as
-  `/files/{name}.json` only accepts paths that match its `ServeMux` pattern (`Consistent`).
+  A path with a segment `%2F` gets 404.
 - **Trying a variant.** The union theorems take the outcome of each variant as given: whether it
   decodes, is valid, and writes back the same JSON. They also take as given the JSON kinds that
   each codec reads, and how a model writes its properties.
@@ -404,13 +475,13 @@ Each piece is small and mirrors the code it describes, so it can be checked by r
   a discriminator can read a value as an earlier variant, so it is outside `RoundTrip`.
 - **Requests that `ServeMux` changes.** It redirects paths with empty, `.` or `..` segments
   before any route reads them, so values that expand to such segments are outside `PathCorrect`.
-- **Headers, cookies and forms.** Path and query parameters are proven; the readers of the other
-  parameters are tested.
+- **The text of a header, cookie or form value.** How values are split, joined, trimmed and
+  read back is proven; reading one value with its codec is not.
 - **Dates and times as text.** RFC 3339, HTTP dates, `plainDate`, `plainTime` and ISO 8601
   durations are tested, not proven. The width of a float duration only limits which durations
   can be written: every duration Go writes reads back exactly.
-- **Everything else the emitter generates**: XML, forms, and the codecs of single
-  values that are not numbers. Collecting the
+- **Everything else the emitter generates**: XML, and the codecs of single values that are not
+  numbers. Collecting the
   constraints from the decorators is also outside the proofs, because it reads TypeSpec's own APIs.
 - **Values with no JSON form.** The theorem is about the JSON a value encodes to.
   - A float that is NaN or infinite has no JSON encoding (`json.Marshal` fails), so it is outside
@@ -456,6 +527,18 @@ sits outside them:
 - `test/scalars.test.ts` decodes boundary and random numbers with the Go code generated for every
   numeric scalar and encoding, and compares what Go holds and writes with `ScalarSpec`, in exact
   rational arithmetic.
+- `test/values.test.ts` runs the generated checks of `safeint`, floats and `decimal128` on boundary
+  and random values, compares them with an independent definition of decimal128, and checks that
+  the members of enums arrive in Go exactly.
+- `test/params.test.ts` sends random header lines, items, values and cookies through real HTTP
+  connections, and form bodies through generated handlers, and compares what is read with
+  `ParamSpec`.
+- `test/templates.test.ts` sends random paths to a generated server and checks that every path the
+  regular expression of an operation accepts reaches that operation, and that a segment `%2F`
+  gets 404.
+- `test/regex-text.test.ts` compares `RegexTextSpec.GoReads` with Go: for random texts in and
+  around the syntax it reads, Go must match the same strings as the model's expression, and
+  compile it within `GoCompiles`.
 - The emitter tests check the printers and everything not yet verified.
 
 ## Working on it

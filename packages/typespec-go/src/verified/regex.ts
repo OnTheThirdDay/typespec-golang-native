@@ -1,12 +1,13 @@
 // Glue between the emitter and the verified translation of patterns (verified/RegexSpec.dfy and
-// verified/Regex.dfy, compiled into dafny.generated.ts).
+// verified/Regex.dfy) and printer of Go regular expressions (verified/RegexText.dfy), compiled into
+// dafny.generated.ts.
 //
 // Trusted: it converts syntax trees into the Dafny datatypes and back. Keep it a plain
 // field-by-field conversion, so that it can be checked by reading.
 import BigNumber from "bignumber.js";
 import dafny from "./dafny.generated.js";
 
-const { _dafny, Spec, RegexSpec, Regex } = dafny;
+const { _dafny, Spec, RegexSpec, Regex, RegexTextSpec, RegexText } = dafny;
 
 /** The code points from the first to the second. */
 export type Range = [number, number];
@@ -72,10 +73,10 @@ function fromGo(g: any): GoRegex {
   throw new Error(`internal error: unknown expression ${g}`);
 }
 
-/** Translates a pattern (Regex.Translate). */
-export function translatePattern(r: EcmaRegex): GoRegex | RegexProblem {
+/** Translates a pattern (Regex.Translate) and prints the translation (RegexText.Print). */
+export function translatePattern(r: EcmaRegex): { text: string } | RegexProblem {
   const t = Regex.__default.Translate(toEcma(r));
-  if (t.is_Ok) return fromGo(t.dtor_re);
+  if (t.is_Ok) return { text: RegexText.__default.Print(t.dtor_re).toVerbatimString(false) };
   const p = t.dtor_problem;
   if (p.is_NotSupported) return "notSupported";
   if (p.is_LoneSurrogate) return "loneSurrogate";
@@ -83,4 +84,13 @@ export function translatePattern(r: EcmaRegex): GoRegex | RegexProblem {
   if (p.is_TooDeep) return "tooDeep";
   if (p.is_TooLarge) return "tooLarge";
   throw new Error(`internal error: unknown problem ${p}`);
+}
+
+/**
+ * The expression the model of Go's parser reads from a text (RegexTextSpec.GoReads), and whether
+ * it is within what regexp.Compile accepts (RegexSpec.GoCompiles), for tests.
+ */
+export function readGoPattern(text: string): { re: GoRegex; compiles: boolean } | undefined {
+  const r = RegexTextSpec.__default.GoReads(_dafny.Seq.UnicodeFromString(text));
+  return r.is_Some ? { re: fromGo(r.dtor_value), compiles: RegexSpec.__default.GoCompiles(r.dtor_value) } : undefined;
 }

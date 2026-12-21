@@ -146,6 +146,12 @@ module Spec {
     ensures RoundBinary(binary32, r).PosInf? <==> r >= Overflow(binary32)
     ensures RoundBinary(binary32, r).NegInf? <==> r <= -Overflow(binary32)
 
+  // IEEE fact: an integer of magnitude at most 2^24 (float32) or 2^53 (float64) is a number of
+  // the format.
+  lemma {:axiom} RoundInteger(binary32: bool, i: int)
+    requires -(Pow2(if binary32 then 24 else 53) as int) <= i <= Pow2(if binary32 then 24 else 53)
+    ensures RoundBinary(binary32, i as real) == Fin(i as real)
+
   // IEEE fact: a finite rounding is a number of the format, which rounds to itself.
   lemma {:axiom} RoundIdempotent(binary32: bool, r: real)
     requires RoundBinary(binary32, r).Fin?

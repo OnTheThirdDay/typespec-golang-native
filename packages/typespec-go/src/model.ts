@@ -13,6 +13,7 @@
  *   @discriminator base   → <Base>Union sum type over the derived models
  */
 import { planScalar } from "./verified/scalars.js";
+import { checkScalar, enumBase } from "./verified/values.js";
 import { contractTypeKey } from "./external.js";
 import type { Defaults } from "./defaults.js";
 import { type Plan, type Shape, type Site, UNCHECKED, constrained, openCheck } from "./validation.js";
@@ -870,6 +871,8 @@ export class GoModelGenerator {
       return { name: exportedName(m.name), value: this.literalValue(m).raw, doc: getDoc(this.program, m) };
     });
     const mixed = new Set(values.map(v => typeof v.value === "bigint" ? "number" : typeof v.value)).size > 1;
+    // The base type first: when no Go type holds the members, no declaration is left behind.
+    const base = mixed ? undefined : this.literalBase(values.map((v) => v.value), e);
     const d = this.newDecl(mixed ? "union" : "enum", e, undefined, exportedName(e.name), this.qualifiersOf(e));
     d.key = this.typeKey(e, "");
     d.doc = getDoc(this.program, e);
@@ -883,23 +886,18 @@ export class GoModelGenerator {
       d.variants = members.map((m, i) => ({ name: values[i].name, type: this.literalRef([m], { hint: d.baseName + values[i].name, site: m }) }));
     } else {
       d.enumValues = values;
-      d.enumBase = this.literalBase(values.map((v) => v.value), e);
+      d.enumBase = base;
     }
     return d;
   }
 
   private literalBase(values: (string | number | bigint | boolean)[], site: Type): GoType {
-    if (values.every((v) => typeof v === "string")) return this.stdScalar("string", site);
-    if (values.every((v) => typeof v === "boolean")) return this.stdScalar("boolean", site);
-    if (values.some(v => typeof v === "bigint")) {
-      if (values.every(v => typeof v === "bigint" || (typeof v === "number" && Number.isSafeInteger(v)))) {
-        if (values.every(v => BigInt(v) >= -(2n ** 63n) && BigInt(v) < 2n ** 63n)) return this.stdScalar("int64", site);
-        if (values.every(v => BigInt(v) >= 0 && BigInt(v) < 2n ** 64n)) return this.stdScalar("uint64", site);
-      }
-      return this.fail(site, "this literal set exceeds the range of a native Go integer constant");
-    }
-    if (values.every((v) => typeof v === "number")) {
-      return this.stdScalar(values.every((v) => Number.isInteger(v)) ? "int64" : "float64", site);
+    // The Go type comes from the verified choice (verified/Values.dfy): it holds every member
+    // exactly, so the constants of tsgo.OneOf are the members.
+    const base = enumBase(values);
+    if (base) return this.stdScalar(base, site);
+    if (values.every((v) => typeof v === "number" || typeof v === "bigint")) {
+      return this.fail(site, "this literal set exceeds the range of a native Go integer constant, or mixes fractions with integers a float64 cannot hold");
     }
     return this.fail(site, "enums and literal unions mixing strings, numbers and booleans are not supported; use a union of separate types");
   }
@@ -949,6 +947,8 @@ export class GoModelGenerator {
     const found = this.existing(key, open ? -2 : -1);
     if (found) return this.namedRef(found);
     const name = union?.name ? exportedName(union.name) : this.anonymousName(key, ctx);
+    // The base type first: when no Go type holds the members, no declaration is left behind.
+    const base = open ?? this.literalBase(values, lits[0]);
     const d = this.newDecl("enum", key, open ? -2 : -1, name, union ? this.qualifiersOf(union) : []);
     if (union) d.key = this.typeKey(union, "");
     if (union) d.doc = getDoc(this.program, union);
@@ -967,7 +967,7 @@ export class GoModelGenerator {
       usedNames.add(n);
       d.enumValues.push({ name: n, value: v });
     }
-    d.enumBase = open ?? this.literalBase(values, lits[0]);
+    d.enumBase = base;
     d.enumOpen = !!open;
     return this.namedRef(d);
   }
@@ -1248,23 +1248,35 @@ export class GoModelGenerator {
         const plan = planScalar(name, enc, this.integerInt64);
         if (plan?.kind !== "number") return badEncoding();
         const kinds = plan.asString ? str : num;
-        const finite = (val: string, v: string, out: Code) => void out.line(`tsgo.Finite(${v}, float64(${val}))`);
+        // The check besides the declared constraints, also from the verified plan
+        // (verified/Values.dfy): a Go value passes it exactly when it is a value of the scalar.
+        const check = checkScalar(name, enc, this.integerInt64);
+        const extra = ((): ((val: string, v: string, out: Code) => void) | undefined => {
+          switch (check) {
+            case "finite":
+              return (val, v, out) => void out.line(`tsgo.Finite(${v}, float64(${val}))`);
+            case "safeint":
+              return (val, v, out) => void out.line(`tsgo.SafeInt(${v}, ${val})`);
+            case "decimal128":
+              return (val, v, out) => void out.line(`tsgo.Decimal128(${v}, ${val})`);
+            default:
+              return undefined;
+          }
+        })();
         const t = ((): GoType => {
           switch (plan.go) {
             case "float64":
-              return simple("float64", plan.asString ? "tsgo.NumberAsString(tsgo.Float64Text)" : this.floatCodecs[0], "tsgo.Float64Text", kinds, "number", "float64", finite);
+              return simple("float64", plan.asString ? "tsgo.NumberAsString(tsgo.Float64Text)" : this.floatCodecs[0], "tsgo.Float64Text", kinds, "number", "float64", extra);
             case "float32":
-              return simple("float32", plan.asString ? "tsgo.NumberAsString(tsgo.Float32Text)" : this.floatCodecs[1], "tsgo.Float32Text", kinds, "number", "float32", finite);
+              return simple("float32", plan.asString ? "tsgo.NumberAsString(tsgo.Float32Text)" : this.floatCodecs[1], "tsgo.Float32Text", kinds, "number", "float32", extra);
             case "Integer":
-              return simple("tsgo.Integer", plan.asString ? "tsgo.NumberAsString(tsgo.IntegerText)" : "tsgo.IntegerCodec", "tsgo.IntegerText", kinds, "decimal");
+              return simple("tsgo.Integer", plan.asString ? "tsgo.NumberAsString(tsgo.IntegerText)" : "tsgo.IntegerCodec", "tsgo.IntegerText", kinds, "decimal", undefined, extra);
             case "Decimal": {
-              const extra = name === "decimal128" ? (val: string, v: string, out: Code) => void out.line(`tsgo.Decimal128(${v}, ${val})`) : undefined;
               return simple("tsgo.Decimal", plan.asString ? "tsgo.NumberAsString(tsgo.DecimalText)" : "tsgo.DecimalCodec", "tsgo.DecimalText", kinds, "decimal", undefined, extra);
             }
             default: {
               const go = plan.go;
               const text = `tsgo.IntText[${go}]()`;
-              const extra = name === "safeint" ? (val: string, v: string, out: Code) => void out.line(`tsgo.SafeInt(${v}, ${val})`) : undefined;
               return simple(go, plan.asString ? `tsgo.NumberAsString(${text})` : `tsgo.IntCodec[${go}]()`, text, kinds, "integer", go as NumKind, extra);
             }
           }

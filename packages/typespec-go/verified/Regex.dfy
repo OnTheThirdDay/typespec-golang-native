@@ -209,7 +209,13 @@ module Regex {
   lemma TrSyntax(r: Ecma)
     requires Supported(r) && ScalarsOnly(r)
     ensures GoSyntax(Tr(r))
-  {}
+  {
+    match r
+    case ESeq(rs) => forall i | 0 <= i < |rs| ensures GoSyntax(Tr(rs[i])) { TrSyntax(rs[i]); }
+    case EAlt(rs) => forall i | 0 <= i < |rs| ensures GoSyntax(Tr(rs[i])) { TrSyntax(rs[i]); }
+    case ERepeat(x, _, _) => TrSyntax(x);
+    case _ =>
+  }
 
   lemma TrHeight(r: Ecma, h: nat)
     ensures Shallow(r, h) <==> HeightFits(Tr(r), h)

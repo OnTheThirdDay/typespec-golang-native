@@ -10,7 +10,9 @@ module RouteSpec {
   // ------------------------------------------------------------------ paths and patterns
 
   // A request path: its segments, unescaped. "/a/b" is ["a", "b"], "/a/" is ["a", ""] and "/"
-  // is [""].
+  // is [""]. No segment is "/": ServeMux reads a segment "%2F" as a trailing slash, and the
+  // generated server answers 404 for such a path before any operation (tsgo.Routable;
+  // TemplateSpec.MuxSegment).
   type Path = seq<string>
 
   // A segment of a ServeMux pattern: literal text ("{$}", the end of a path with a trailing

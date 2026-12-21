@@ -37,6 +37,20 @@ module ScalarSpec {
   opaque function Times(v: real, u: nat): real { v * u as real }      // v units of u nanoseconds
   opaque function Per(n: real, u: nat): real { if u == 0 then 0.0 else n / u as real }  // n ns in units
 
+  // 10^q for any integer q.
+  function Scale(q: int): real {
+    if q >= 0 then Pow10(q) as real else 1.0 / Pow10(-q) as real
+  }
+
+  // IEEE 754 decimal128: a coefficient of at most 34 decimal digits times 10^q, with
+  // -6176 <= q <= 6111.
+  ghost predicate IsDecimal128(x: real) {
+    exists c: int, q: int {:trigger DecimalValue(c, q)} :: -(Pow10(34) as int) < c < Pow10(34) && -6176 <= q <= 6111 && x == DecimalValue(c, q)
+  }
+
+  // c × 10^q.
+  function DecimalValue(c: int, q: int): real { c as real * Scale(q) }
+
   // The values of a scalar. Instants and durations are in seconds, with nanosecond precision;
   // durations are those of Go's time.Duration. TypeSpec's float and numeric are any decimal.
   ghost predicate Domain(s: Scalar, x: real) {
@@ -48,7 +62,7 @@ module ScalarSpec {
     case Float64 => RoundBinary(false, x) == Fin(x)
     case Float => true
     case Numeric => true
-    case Decimal128 => true
+    case Decimal128 => IsDecimal128(x)
     case Instant => IsInteger(Nanos(x))
     case Duration => InRange(GoModel.Int64, Nanos(x))
   }

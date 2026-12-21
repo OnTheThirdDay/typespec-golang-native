@@ -51,3 +51,33 @@ func TestMatchesRouteAgreesWithServeMux(t *testing.T) {
 		t.Error("a path without a leading slash matches")
 	}
 }
+
+// ServeMux reads a segment "%2F" as a trailing slash: without Routable, /x/%2F reaches the
+// handler of /x/{$}. Routable answers 404 for it and passes every other path.
+func TestRoutableRefusesSlashSegments(t *testing.T) {
+	for _, guard := range []bool{false, true} {
+		mux := http.NewServeMux()
+		reached := ""
+		for _, p := range []string{"GET /x/{$}", "GET /y/{a}", "GET /z/{rest...}"} {
+			h := func(http.ResponseWriter, *http.Request) { reached = p }
+			if guard {
+				h = Routable(h)
+			}
+			mux.HandleFunc(p, h)
+		}
+		for path, want := range map[string]string{"/x/%2F": "GET /x/{$}", "/x/%2f": "GET /x/{$}", "/z/%2F": "GET /z/{rest...}", "/z/a/%2F/b": "GET /z/{rest...}", "/y/a%2Fb": "GET /y/{a}", "/x/": "GET /x/{$}", "/z/%2Fa": "GET /z/{rest...}"} {
+			reached = ""
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequest("GET", "http://h"+path, nil))
+			if guard && SlashSegment(path) {
+				want = ""
+			}
+			if reached != want || (want == "" && rec.Code != http.StatusNotFound) {
+				t.Errorf("guard %v, %s: reached %q (status %d), want %q", guard, path, reached, rec.Code, want)
+			}
+		}
+	}
+	if SlashSegment("/a/%2Fb") || SlashSegment("/a/b") || !SlashSegment("/%2F") {
+		t.Error("SlashSegment")
+	}
+}

@@ -32,7 +32,7 @@
       "feature": "Arbitrary precision (integer, numeric, decimal, decimal128), int64/uint64 extremes",
       "go": {
         "status": "restricted",
-        "notes": "tsgo.Integer (big.Int) and tsgo.Decimal (exact text); decimal128 digits validated; float bounds compare the value and the bound after rounding both to the field's float type (use decimal for exact comparison). Literals and defaults keep every digit; float literal membership (enums, literal types, unions, text parameters) is checked on the wire token before binary rounding. Exact numbers are bounded (10,000 significant digits, exponent ±10,000) so untrusted input cannot force expensive conversions. Different literals that TypeSpec 1.18 merges are rejected. Option integer-type: int64 maps integer to int64 everywhere (fields, collections, unions, parameters, derived scalars); out-of-range input is rejected, out-of-range defaults and unsatisfiable bounds fail the compilation. The Go type and codec of each number are proven to keep every value of the type or refuse it (packages/typespec-go/verified/Scalars.dfy).",
+        "notes": "tsgo.Integer (big.Int) and tsgo.Decimal (exact text); decimal128 digits and exponent range checked (proven, packages/typespec-go/verified/Values.dfy); float bounds compare the value and the bound after rounding both to the field's float type (use decimal for exact comparison). Literals and defaults keep every digit; float literal membership (enums, literal types, unions, text parameters) is checked on the wire token before binary rounding. Exact numbers are bounded (10,000 significant digits, exponent ±10,000) so untrusted input cannot force expensive conversions. Different literals that TypeSpec 1.18 merges are rejected. Option integer-type: int64 maps integer to int64 everywhere (fields, collections, unions, parameters, derived scalars); out-of-range input is rejected, out-of-range defaults and unsatisfiable bounds fail the compilation. The Go type and codec of each number are proven to keep every value of the type or refuse it (packages/typespec-go/verified/Scalars.dfy).",
         "tests": [
           "packages/typespec-go/test/go/combinations/combinations_test.go#TestNumericPrecisionAndRange",
           "packages/typespec-go/runtime/runtime_test.go#TestDecimalAndInteger",
@@ -570,7 +570,7 @@
       "feature": "Length, pattern, numeric bounds (inclusive/exclusive), item counts",
       "go": {
         "status": "restricted",
-        "notes": "Validation at every depth, with its paths, and the translation of patterns are proven correct with Dafny (packages/typespec-go/verified). Patterns are ECMAScript regular expressions in Unicode mode (JSON Schema 2020-12), parsed with @eslint-community/regexpp and translated to RE2 with the same meaning (code points; \\s and Unicode properties, including scripts, resolved to explicit code-point sets); lookaround, backreferences, lone surrogates, set operations and nested repetitions beyond RE2's limit are rejected.",
+        "notes": "Validation at every depth, with its paths, and the translation of patterns and its printed text are proven correct with Dafny (packages/typespec-go/verified). Patterns are ECMAScript regular expressions in Unicode mode (JSON Schema 2020-12), parsed with @eslint-community/regexpp and translated to RE2 with the same meaning (code points; \\s and Unicode properties, including scripts, resolved to explicit code-point sets); lookaround, backreferences, lone surrogates, set operations and nested repetitions beyond RE2's limit are rejected.",
         "tests": [
           "packages/typespec-go/test/go/models/models_test.go#TestValidation",
           "packages/typespec-go/test/validation.test.ts#reports the specified findings",
@@ -801,7 +801,7 @@
       "feature": "Routing on net/http.ServeMux (RFC 6570 templates: simple, reserved, label, matrix, path, optional, explode, records, literal query)",
       "go": {
         "status": "restricted",
-        "notes": "The ServeMux patterns and the choice between overlapping operations are proven correct with Dafny (packages/typespec-go/verified). Binding path variables is proven too: the path a client builds from an accepted template binds each variable to its value. Templates in which different values give the same path are diagnosed (the check is sufficient, not complete); prefix modifiers when @maxLength does not exceed the prefix; fragment expansions are rejected (clients do not send fragments).",
+        "notes": "The ServeMux patterns and the choice between overlapping operations are proven correct with Dafny (packages/typespec-go/verified). Binding path variables is proven too: the path a client builds from an accepted template binds each variable to its value. The tests of templates that ServeMux cannot express are proven to accept only paths their pattern matches; a path with a segment %2F gets 404. Templates in which different values give the same path are diagnosed (the check is sufficient, not complete); prefix modifiers when @maxLength does not exceed the prefix; fragment expansions are rejected (clients do not send fragments).",
         "tests": [
           "packages/typespec-go/test/http-specs/results.json#\"routes\"",
           "packages/typespec-go/test/go/routing/routing_test.go#TestRoutes",
@@ -823,7 +823,7 @@
       "feature": "Path, query, header, cookie parameters (arrays, records, flat models in path and query, encodings)",
       "go": {
         "status": "restricted",
-        "notes": "Nullable parameters are bound as their non-null type (no wire form for null); unions of scalars and arrays of scalars bind by the union policy; record/model header and cookie parameters are rejected. Flat path models use RFC 6570 key/value pairs and the declared field codecs. Nested fields, reserved expansion and exploded label expansion for models are diagnosed. Exploded query models and records read disjoint names (proven); two parameters that would read the same names are diagnosed.",
+        "notes": "Nullable parameters are bound as their non-null type (no wire form for null); unions of scalars and arrays of scalars bind by the union policy; record/model header and cookie parameters are rejected. Header lists are read as RFC 9110 says (empty elements ignored), and what Go writes in headers, cookies and form bodies is proven to read back. Flat path models use RFC 6570 key/value pairs and the declared field codecs. Nested fields, reserved expansion and exploded label expansion for models are diagnosed. Exploded query models and records read disjoint names (proven); two parameters that would read the same names are diagnosed.",
         "tests": [
           "packages/typespec-go/test/go/server/server_test.go#TestQueryHeaderBindingAndDefaults",
           "packages/typespec-go/test/http-specs/results.json#parameters/query",

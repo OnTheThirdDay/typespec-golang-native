@@ -102,10 +102,12 @@ async function mutants(only = "") {
         p.on("error", fail);
         p.on("close", (code) => done({ code, output }));
       });
-      const errors = Number(/finished with \d+ verified, (\d+) error/.exec(output)?.[1] ?? NaN);
+      const [, verified, errors] = (/finished with (\d+) verified, (\d+) error/.exec(output) ?? [, NaN, NaN]).map(Number);
+      // A run that checked no proof says nothing about the mutant.
+      if (!(verified + errors > 0)) throw new Error(`mutant "${m.name}": Dafny checked no proof in ${m.proof ?? m.file}\n${output}`);
       // A mutant must fail a proof: one that does not compile, or only times out, shows nothing.
       const caught = code !== 0 && errors > 0;
-      console.log(`${caught ? "caught" : "MISSED"} ${m.file}: ${m.name} (${errors} errors)`);
+      console.log(`${caught ? "caught" : "MISSED"} ${m.file}: ${m.name} (${verified} verified, ${errors} errors)`);
       if (caught) return;
       missed.push(m.name);
       if (code !== 0) console.log(output);
@@ -139,7 +141,7 @@ function compile() {
       js.trimEnd(),
       "",
       "// The compiled modules, for src/verified/*.ts.",
-      "const dafny: any = { _dafny, Spec, GoModel, Lower, Merge, RouteSpec, Routes, ValidateSpec, Validate, UnionSpec, Unions, RegexSpec, Regex, HandlerSpec, Handler, DefaultsSpec, Defaults, ObjectSpec, Objects, UriSpec, Uris, ScalarSpec, Scalars };",
+      "const dafny: any = { _dafny, Spec, GoModel, Lower, Merge, RouteSpec, Routes, ValidateSpec, Validate, UnionSpec, Unions, RegexSpec, Regex, HandlerSpec, Handler, DefaultsSpec, Defaults, ObjectSpec, Objects, UriSpec, Uris, ScalarSpec, Scalars, ValueSpec, Values, TemplateSpec, Templates, RegexTextSpec, RegexText };",
       "export default dafny;",
       "",
     ].join("\n");

@@ -55,9 +55,30 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
   `QueryPairs` and `PairValue` are removed. `tsgo.ParseExpansionValue`, `QueryObject` and
   `QueryRecord` take new arguments. New: `QueryNames`, `OnlyNames`, `ExceptNames` and
   `DecodeQueryObject`.
+- The checks of numeric scalars beyond their Go type (finite floats, `safeint`, `decimal128`) and
+  the Go type of the members of enums and literal types are proven correct.
+- How headers, cookies and form bodies are read and written is proven correct. Header arrays are
+  read as RFC 9110 says: empty elements are ignored, and only spaces and tabs around elements are
+  removed.
+- `tsgo.FormatHeaderArray` refuses an empty item and items with spaces or tabs at their ends, and
+  `tsgo.SetResponseHeader` refuses values with spaces or tabs at their ends: the recipient would
+  read another value. Writing a form body with an empty array fails: the body would read back
+  without the field.
+- The routes of URI templates that `ServeMux` cannot express are proven correct, and so is the
+  text of every generated regular expression: Go reads it as the translated pattern. Generated
+  regular expressions are unchanged.
+- Runtime API: new `tsgo.Routable` and `tsgo.SlashSegment`. `RegisterHandlers` wraps every handler
+  in `tsgo.Routable`.
 
 ### Fixed
 
+- A path with a segment `%2F` could reach another operation: `/x/%2F` reached the operation of
+  `/x/`, because `ServeMux` reads the segment as a trailing slash. Such a path now gets 404.
+- Header arrays read empty elements (`a, ,b`) as items, and removed Unicode spaces other than space
+  and tab from the ends of items.
+- An empty array in a form body was written as nothing, so it was read back as absent.
+- A union with a literal type that no Go type holds crashed the emitter. It now reports the
+  diagnostic of the literal type.
 - With `invisible-properties: ignore`, an additional property with the name of an invisible property
   is an error in `Validate` and when encoding. It was sent, and dropped by the reader.
 - Defaults inside a model used as a parameter, or as a part of a multipart body, are applied.

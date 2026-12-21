@@ -1,10 +1,10 @@
 /**
  * Translates declared patterns (ECMAScript, Unicode mode) into Go regular expressions. The
- * translation is proven correct (verified/Regex.dfy). This file parses the pattern, resolves
- * character classes to code points, and prints the result.
+ * translation and its printing are proven correct (verified/Regex.dfy, verified/RegexText.dfy).
+ * This file parses the pattern and resolves character classes to code points.
  */
 import { type AST, RegExpParser } from "@eslint-community/regexpp";
-import { type EcmaRegex, type GoRegex, type Range, type RegexProblem, translatePattern } from "./verified/regex.js";
+import { type EcmaRegex, type Range, type RegexProblem, translatePattern } from "./verified/regex.js";
 
 export type RegexResult = { ok: true; pattern: string } | { ok: false; feature: string };
 
@@ -82,56 +82,10 @@ export function describePattern(src: string, unsupported: string[] = []): EcmaRe
   return alternatives(parser.parsePattern(src, 0, src.length, { unicode: true }).alternatives);
 }
 
-const rune = (c: number): string => `\\x{${c.toString(16)}}`;
-
-/** Prints an expression in the syntax of Go's regexp package. */
-function print(g: GoRegex): string {
-  return g.kind === "alt" ? g.of.map(printSequence).join("|") : printSequence(g);
-}
-
-function printSequence(g: GoRegex): string {
-  return g.kind === "seq" ? g.of.map(printItem).join("") : printItem(g);
-}
-
-function printItem(g: GoRegex): string {
-  switch (g.kind) {
-    case "char": {
-      const c = String.fromCodePoint(g.value);
-      return /^[a-zA-Z0-9 _]$/.test(c) ? c : rune(g.value);
-    }
-    case "digit":
-      return g.negate ? "\\D" : "\\d";
-    case "word":
-      return g.negate ? "\\W" : "\\w";
-    case "class":
-      return `[${g.negate ? "^" : ""}${g.ranges.map(([lo, hi]) => (lo === hi ? rune(lo) : `${rune(lo)}-${rune(hi)}`)).join("")}]`;
-    case "start":
-      return "^";
-    case "end":
-      return "$";
-    case "boundary":
-      return g.negate ? "\\B" : "\\b";
-    case "repeat": {
-      const single = g.of.kind === "char" || g.of.kind === "digit" || g.of.kind === "word" || g.of.kind === "class";
-      return (single ? printItem(g.of) : `(?:${print(g.of)})`) + printCount(g.min, g.max);
-    }
-    case "seq":
-    case "alt":
-      return `(?:${print(g)})`;
-  }
-}
-
-// Go reads a count with a leading zero ({01}) as literal text: print numbers, not source text.
-function printCount(min: number, max: number | undefined): string {
-  if (max === undefined) return min === 0 ? "*" : min === 1 ? "+" : `{${min},}`;
-  if (min === 0 && max === 1) return "?";
-  return min === max ? `{${min}}` : `{${min},${max}}`;
-}
-
 /** Compile a Unicode-mode ECMAScript predicate into a Go RE2 predicate at generation time. */
 export function translateEcmaRegex(src: string): RegexResult {
   const unsupported: string[] = [];
-  let r: GoRegex | RegexProblem;
+  let r: ReturnType<typeof translatePattern>;
   try {
     r = translatePattern(describePattern(src, unsupported));
   } catch (e) {
@@ -139,6 +93,6 @@ export function translateEcmaRegex(src: string): RegexResult {
     const detail = (e as Error).message;
     return { ok: false, feature: detail.includes("Invalid escape") ? "invalid Unicode-mode identity escape" : detail };
   }
-  if (typeof r !== "string") return { ok: true, pattern: print(r) };
+  if (typeof r !== "string") return { ok: true, pattern: r.text };
   return { ok: false, feature: r === "notSupported" ? (unsupported[0] ?? "a construct Go cannot express") : PROBLEMS[r] };
 }

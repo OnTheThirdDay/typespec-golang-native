@@ -3,3 +3,6 @@ includes = ["*.dfy"]
 [options]
 unicode-char = true
 allow-axioms = true
+# Every induction step is written out: Dafny 4.11's automatic induction for lemmas has proven a
+# false lemma (see README.md, "Trusted").
+manual-lemma-induction = true
