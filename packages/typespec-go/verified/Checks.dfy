@@ -57,6 +57,20 @@ module Checks {
     Lower.LowerCorrect(t, c, g, v, Printed(parse), Regex.Declared(parse));
   }
 
+  // For a value decoded from JSON, the JSON that was sent has the same violations as the JSON Go
+  // writes for the value: checking JsonOf checks what the client sent.
+  lemma SentReports(t: GoModel.GoType, c: Spec.Constraints, sent: Spec.Value, g: GoModel.GoValue, parse: string -> Ecma)
+    requires Lower.Lower(t, c).Ok? && GoModel.Decodes(t, sent, g)
+    ensures Spec.SpecReports(GoModel.PrecisionOf(t), c, sent, Regex.Declared(parse))
+            == Spec.SpecReports(GoModel.PrecisionOf(t), c, GoModel.JsonOf(g), Regex.Declared(parse))
+  {
+    PrintedFaithful(parse);
+    GoModel.DecodedIsEncoded(t, sent, g);
+    GoModel.JsonOfEncodes(t, g);
+    Lower.LowerCorrect(t, c, g, sent, Printed(parse), Regex.Declared(parse));
+    Lower.LowerCorrect(t, c, g, GoModel.JsonOf(g), Printed(parse), Regex.Declared(parse));
+  }
+
   // Every generated ValidateWith method reports exactly the violations of its value, at every
   // depth, with the patterns as declared.
   lemma ValidationFromText(sites: seq<ValidateSpec.Site>, ds: seq<ValidateSpec.Decl>, view: (nat, ValidateSpec.Val) -> GoModel.GoValue,

@@ -188,7 +188,7 @@ module Handler {
   lemma WritingCorrect(op: Op, w: World, st: State)
     requires |op.params| == |w.inputs| && !st.done && st.typed && w.reply.Response?
     ensures Run(Writing(op), op, w, st).events
-      == st.events + [if op.streamsResponse && w.reply.stream then Streamed(w.validateResponses) else Written]
+      == st.events + [if op.streamsResponse && w.reply.stream then Streamed(w.validateResponses) else if !w.reply.encodes then Failed else Written]
   {
     var a := if op.streamsResponse then [StreamResponse] else [];
     RunConcat(a, [WriteResponse], op, w, st);
@@ -319,6 +319,19 @@ module Handler {
     requires w.validateResponses
     ensures Written in Events(op, w) ==> w.reply.Response? && w.reply.valid
     ensures Streamed(false) !in Events(op, w)
+  {
+    HandlerCorrect(op, w);
+  }
+
+  // A response whose body cannot be encoded is never written: once the application has run, the
+  // request ends at an error handler (Failed, or before it InvalidResponse or BadStream).
+  lemma EncodingFailuresHandled(op: Op, w: World)
+    requires |op.params| == |w.inputs| && WellFormed(op)
+    requires w.reply.Response? && !w.reply.encodes && !(op.streamsResponse && w.reply.stream)
+    ensures Written !in Events(op, w)
+    ensures |Events(op, w)| > 0
+    ensures (exists i | 0 <= i < |Events(op, w)| :: Events(op, w)[i].Called?) ==>
+              Events(op, w)[|Events(op, w)| - 1] in {Failed, InvalidResponse, BadStream}
   {
     HandlerCorrect(op, w);
   }

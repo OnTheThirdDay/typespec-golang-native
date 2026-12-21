@@ -380,6 +380,25 @@ module Validate {
     ShapeCorrect(need, ds, Generated(sites, view, re, open), Declared(sites, json, m, open), s, v, path);
   }
 
+  // What Go's types give: the value at each site with constraints is a value of the site's Go
+  // type (an integer in its range, a float that is finite, ...).
+  ghost predicate Typed(sites: seq<Site>, view: (nat, Val) -> GoModel.GoValue) {
+    forall n: nat, v: Val | n < |sites| && sites[n].Constraints? && sites[n].t != GoModel.GoOther :: GoModel.WellTyped(sites[n].t, view(n, v))
+  }
+
+  // So SameValues holds of the JSON that Go writes for the values: it is no assumption beyond Go's
+  // types.
+  lemma TypedSameValues(sites: seq<Site>, view: (nat, Val) -> GoModel.GoValue)
+    requires Typed(sites, view)
+    ensures SameValues(sites, view, JsonView(sites, view))
+  {
+    forall n: nat, v: Val | n < |sites| && sites[n].Constraints? && sites[n].t != GoModel.GoOther
+      ensures GoModel.WellTyped(sites[n].t, view(n, v)) && GoModel.Encodes(sites[n].t, view(n, v), JsonView(sites, view)(n, v))
+    {
+      GoModel.JsonOfEncodes(sites[n].t, view(n, v));
+    }
+  }
+
   // The hypothesis SameValues is not empty: every choice of sites has such values.
   lemma SameValuesExist(sites: seq<Site>)
     ensures exists view: (nat, Val) -> GoModel.GoValue, json: (nat, Val) -> Spec.Value :: SameValues(sites, view, json)

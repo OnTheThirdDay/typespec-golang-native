@@ -472,3 +472,88 @@ func TestQuery(t *testing.T) {
     expect(diagnostics.filter((d) => /read the same names/.test(d.message))).toHaveLength(some.length);
   });
 });
+
+describe("query lists that are not exploded (tsgo.DecodeQueryList)", () => {
+  // Raw texts of keys and items: bad escapes, + for a space, escaped commas, ampersands and
+  // equals signs, and multi-byte characters (valid UTF-8 only: the string codec refuses the rest).
+  const keys = ["a", "b", "%61", "a+b", "a%20b", "%zz", "", "a=b", "%3D"];
+  const items = ["x", "", "%2C", "x%2Cy", "+", "%2B", "%zz", "%25", "%C3%A9", "%26", "y%3Dz"];
+  // Its own seed, put back after: the cases of the tests above are drawn later, when they run.
+  const saved = state;
+  state = 11;
+  const raws = times(3000, () =>
+    times(pick([0, 1, 1, 2, 3]), () => {
+      const key = pick(keys);
+      return random() < 0.15 ? key : `${key}=${times(pick([1, 1, 2, 3]), () => pick(items)).join(",")}`;
+    }).join("&"),
+  );
+  // Lists written by a client (RFC 6570 {?a}), among the fields of other parameters.
+  const texts = ["x", "", ",", "a,b", " ", "+", "%", "&", "=", "é", "x y"];
+  const written = times(500, () => {
+    const xs = times(pick([1, 2, 3]), () => pick(texts));
+    const others = times(pick([0, 1, 2]), () => `${pick(["b", "c", "a%20b"])}=${pick(["1", "x%2Cy", ""])}`);
+    const field = text(D.QueryListField(str(bytes("a")), seq(xs.map((x) => str(bytes(x))))));
+    const at = Math.floor(random() * (others.length + 1));
+    return { xs, raw: [...others.slice(0, at), field, ...others.slice(at)].join("&") };
+  });
+  state = saved;
+
+  let got: (string[] | "absent" | "error")[];
+  beforeAll(async () => {
+    const { diagnostics, dir } = await generateGoPackage(`${header}@route("/x") @get op x(): void;`, "uris-query-list");
+    expect(diagnostics.map((d) => d.message)).toEqual([]);
+    writeFileSync(join(dir, "input.json"), JSON.stringify([...raws, ...written.map((w) => w.raw)]));
+    writeFileSync(
+      join(dir, "list_test.go"),
+      `package gen
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+
+	"example.com/gen/tsgo"
+)
+
+func TestQueryList(t *testing.T) {
+	data, _ := os.ReadFile("input.json")
+	var raws []string
+	json.Unmarshal(data, &raws)
+	out := []any{}
+	for _, raw := range raws {
+		xs, present, err := tsgo.DecodeQueryList(raw, "a", tsgo.StringText)
+		switch {
+		case err != nil:
+			out = append(out, "error")
+		case !present:
+			out = append(out, "absent")
+		default:
+			out = append(out, append([]string{}, xs...))
+		}
+	}
+	b, _ := json.Marshal(out)
+	os.WriteFile("output.json", b, 0o644)
+}
+`,
+    );
+    const r = runGo(dir, ["test", "-count=1", "."]);
+    expect(r.ok, r.output).toBe(true);
+    got = JSON.parse(readFileSync(join(dir, "output.json"), "utf8"));
+  });
+
+  it("read raw queries as UriSpec.GoReadQueryList says", () => {
+    const show = (r: any) => (r.is_LAbsent ? "absent" : r.is_LError ? "error" : list(r.dtor_items).map((x: any) => unbytes(text(x))));
+    const wrong = raws.flatMap((raw, i) => {
+      const want = show(D.GoReadQueryList(str(bytes(raw)), str(bytes("a"))));
+      return JSON.stringify(got[i]) === JSON.stringify(want) ? [] : [`${raw}: Go ${JSON.stringify(got[i])}, model ${JSON.stringify(want)}`];
+    });
+    expect(wrong.slice(0, 10)).toEqual([]);
+    const kinds = new Set(got.slice(0, raws.length).map((g) => (typeof g === "string" ? g : "items")));
+    expect([...kinds].sort()).toEqual(["absent", "error", "items"]);
+  });
+
+  it("read back every list a client writes (Uris.QueryListReadBack)", () => {
+    const wrong = written.flatMap((w, i) => (JSON.stringify(got[raws.length + i]) === JSON.stringify(w.xs) ? [] : [`${w.raw}: Go ${JSON.stringify(got[raws.length + i])}, want ${JSON.stringify(w.xs)}`]));
+    expect(wrong.slice(0, 10)).toEqual([]);
+  });
+});

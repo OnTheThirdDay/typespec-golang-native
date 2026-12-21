@@ -21,7 +21,7 @@ import "@typespec/http/streams";
 using Http;
 using Http.Streams;
 @service namespace S;
-model Item { @maxValue(10) n: int32; }
+model Item { @maxValue(10) n: int32; r?: float64; }
 @useAuth(BearerAuth) @route("/plain/{id}") @get
 op plain(@path id: int32, @query limit: int32, @header trace: int32, @query @maxValue(10) size?: int32 = 7): Item;
 @useAuth(NoAuth | BearerAuth) @route("/expand/v{id}.json") @post
@@ -40,7 +40,8 @@ const OPS: Record<string, HandlerOp & { inputs: (string | undefined)[]; security
   Upload: { params: ["simple", "query"], inputs: ["id", undefined], body: "stream", streamsResponse: true, security: "required" },
 };
 
-type Reply = "error" | "none" | "valid" | "invalid" | "stream";
+// unencodable: a body that json.Marshal refuses (a NaN); its check of finite floats fails too.
+type Reply = "error" | "none" | "valid" | "invalid" | "unencodable" | "stream";
 
 interface World {
   op: string;
@@ -74,7 +75,7 @@ function worlds(): World[] {
                     // The reply only matters once the application is called.
                     const served = path && q && contentType && body && valid && inputs.every(Boolean);
                     for (const items of served && o.body === "stream" ? both : [true])
-                      for (const reply of served ? (["error", "none", "valid", "invalid", ...(o.streamsResponse ? ["stream"] : [])] as Reply[]) : (["valid"] as Reply[]))
+                      for (const reply of served ? (["error", "none", "valid", "invalid", "unencodable", ...(o.streamsResponse ? ["stream"] : [])] as Reply[]) : (["valid"] as Reply[]))
                         for (const validate of served ? both : [false]) out.push({ op, collect, validate, hook, path, query: q, contentType, inputs, body, valid, items, reply });
                   }
   }
@@ -88,6 +89,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -134,7 +136,13 @@ func (a app) called(params []bool, body, defaults bool, err error) {
 	*a.events = append(*a.events, fmt.Sprintf("Called([%s],%v,%v,%v)", strings.Join(got, ","), body, defaults, err == nil))
 }
 
-func (a app) item() Item { return Item{N: map[bool]int32{true: 1, false: 99}[a.w.Reply == "valid"]} }
+func (a app) item() Item {
+	if a.w.Reply == "unencodable" {
+		nan := math.NaN()
+		return Item{N: 1, R: &nan}
+	}
+	return Item{N: map[bool]int32{true: 1, false: 99}[a.w.Reply == "valid"]}
+}
 
 func (a app) Plain(_ context.Context, r PlainRequestObject) (PlainResponseObject, error) {
 	a.called([]bool{r.ID == 5, r.Limit == 5, r.Trace == 5, seven(r.Size)}, false, seven(r.Size), r.Validate())
@@ -326,7 +334,7 @@ func TestBoundary(t *testing.T) {
 function toWorld(w: World): any {
   const o = OPS[w.op];
   const hook = w.hook === "missing" ? Spec.Option.create_None() : Spec.Option.create_Some(w.hook === "accepts");
-  const reply = w.reply === "error" ? HandlerSpec.Reply.create_Error() : w.reply === "none" ? HandlerSpec.Reply.create_NoResponse() : HandlerSpec.Reply.create_Response(w.reply !== "invalid", w.reply === "stream");
+  const reply = w.reply === "error" ? HandlerSpec.Reply.create_Error() : w.reply === "none" ? HandlerSpec.Reply.create_NoResponse() : HandlerSpec.Reply.create_Response(w.reply !== "invalid" && w.reply !== "unencodable", w.reply === "stream", w.reply !== "unencodable");
   return HandlerSpec.World.create_World(w.collect, w.validate, HandlerSpec.Auth.create_Auth(o.security !== "none", o.security === "optional", hook), w.path, w.query, w.contentType, _dafny.Seq.of(...w.inputs), w.body, w.valid, w.items, reply);
 }
 

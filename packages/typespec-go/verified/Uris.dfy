@@ -1172,4 +1172,126 @@ module Uris {
       }
     }
   }
+
+  // ------------------------------------------------------------------ query lists that are not exploded
+
+  // Enc(Simple, _) writes only unreserved characters and escapes.
+  lemma EncWithout(s: string, c: char)
+    requires Bytes(s) && !Unreserved(c) && c != '%'
+    ensures c !in Enc(Simple, s)
+  {
+    if |s| > 0 {
+      EncWithout(s[1..], c);
+      if !Passes(Simple, s[0]) {
+        var a, b := HexDigit(s[0] as int / 16), HexDigit(s[0] as int % 16);
+        assert a in "0123456789ABCDEF" && b in "0123456789ABCDEF";
+      }
+    }
+  }
+
+  lemma QueryDecIsDec(s: string)
+    requires '+' !in s
+    ensures QueryDec(s) == Dec(s)
+  {
+    if |s| > 0 {
+      if s[0] != '%' { QueryDecIsDec(s[1..]); }
+      else if Triplet(s) { assert forall c <- s[3..] :: c in s; QueryDecIsDec(s[3..]); }
+    }
+  }
+
+  lemma QueryDecEnc(s: string)
+    requires Bytes(s)
+    ensures QueryDec(Enc(Simple, s)) == Spec.Some(s)
+  {
+    EncWithout(s, '+');
+    QueryDecIsDec(Enc(Simple, s));
+    DecEnc(Simple, s);
+  }
+
+  lemma CutBefore(a: string, b: string, sep: char)
+    requires sep !in a
+    ensures CutAt(a + [sep] + b, sep) == (a, b)
+  {
+    if |a| > 0 {
+      assert a[0] in a;
+      assert (a + [sep] + b)[0] == a[0] && (a + [sep] + b)[1..] == a[1..] + [sep] + b;
+      CutBefore(a[1..], b, sep);
+      assert [a[0]] + a[1..] == a;
+    } else {
+      assert a + [sep] + b == [sep] + b;
+    }
+  }
+
+  lemma ItemsBack(xs: seq<string>)
+    requires forall x <- xs :: Bytes(x)
+    ensures QueryItems(seq(|xs|, i requires 0 <= i < |xs| => Enc(Simple, xs[i]))) == Spec.Some(xs)
+  {
+    if |xs| > 0 {
+      var es := seq(|xs|, i requires 0 <= i < |xs| => Enc(Simple, xs[i]));
+      assert xs[0] in xs;
+      QueryDecEnc(xs[0]);
+      assert forall x <- xs[1..] :: x in xs;
+      ItemsBack(xs[1..]);
+      assert es[1..] == seq(|xs[1..]|, i requires 0 <= i < |xs[1..]| => Enc(Simple, xs[1..][i]));
+      assert es[0] == Enc(Simple, xs[0]);
+      assert [xs[0]] + xs[1..] == xs;
+    }
+  }
+
+  // A field of the query that belongs to another parameter: no & in it, and a key that unescapes
+  // to another name.
+  predicate OtherField(f: string, name: string) {
+    '&' !in f && QueryDec(CutAt(f, '=').0).Some? && QueryDec(CutAt(f, '=').0).value != name
+  }
+
+  lemma OthersSkipped(fs: seq<string>, rest: seq<string>, name: string, found: Option<seq<string>>)
+    requires forall f <- fs :: OtherField(f, name)
+    ensures GoQueryList(fs + rest, name, found) == GoQueryList(rest, name, found)
+  {
+    if |fs| > 0 {
+      assert (fs + rest)[0] == fs[0] && (fs + rest)[1..] == fs[1..] + rest;
+      assert fs[0] in fs;
+      assert forall f <- fs[1..] :: f in fs;
+      OthersSkipped(fs[1..], rest, name, found);
+    } else {
+      assert fs + rest == rest;
+    }
+  }
+
+  // tsgo.DecodeQueryList reads exactly the items a client writes, wherever the field is among the
+  // fields of other parameters: a literal comma separates items, and a comma inside an item (or
+  // any other character) stays in it. So different lists never read the same.
+  lemma QueryListReadBack(before: seq<string>, name: string, xs: seq<string>, after: seq<string>)
+    requires Bytes(name) && |xs| > 0 && forall x <- xs :: Bytes(x)
+    requires forall f <- before + after :: OtherField(f, name)
+    ensures GoReadQueryList(Join(before + [QueryListField(name, xs)] + after, '&'), name) == LItems(xs)
+  {
+    var es := seq(|xs|, i requires 0 <= i < |xs| => Enc(Simple, xs[i]));
+    var value := Join(es, ',');
+    var field := QueryListField(name, xs);
+    var key := Enc(Simple, name);
+    assert field == key + ['='] + value;
+    EncWithout(name, '=');
+    EncWithout(name, '&');
+    forall i | 0 <= i < |es| ensures ',' !in es[i] && '&' !in es[i] { assert xs[i] in xs; EncWithout(xs[i], ','); EncWithout(xs[i], '&'); }
+    JoinAvoids(es, ',', '&');
+    assert '&' !in field;
+    var fields := before + [field] + after;
+    forall i | 0 <= i < |fields| ensures '&' !in fields[i] {
+      if i < |before| { assert fields[i] in before + after; }
+      else if i > |before| { assert fields[i] == after[i - |before| - 1]; assert fields[i] in before + after; }
+    }
+    SplitJoin(fields, '&');
+    CutBefore(key, value, '=');
+    QueryDecEnc(name);
+    SplitJoin(es, ',');
+    ItemsBack(xs);
+    assert forall f <- before :: f in before + after;
+    assert forall f <- after :: f in before + after;
+    assert fields == before + ([field] + after);
+    OthersSkipped(before, [field] + after, name, Spec.None);
+    assert ([field] + after)[1..] == after;
+    OthersSkipped(after, [], name, Spec.Some(xs));
+    assert after + [] == after;
+  }
 }

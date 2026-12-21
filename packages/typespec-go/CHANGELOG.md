@@ -20,10 +20,25 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
   regular expressions as generated code holds them, and the choice of a union variant with the
   variants that generated code skips. The assumptions that remain are listed in
   [verified/README.md](verified/README.md).
+- A whole operation is proven from the raw request to the answer, with the values: the
+  application gets exactly the meaning of the parameters and body with their defaults filled in,
+  a request with violations is refused with all of them, and a client reads a response as the
+  value the application returned. The proof joins the handler steps with the proofs of decoding,
+  defaults, validation and encoding ([verified/README.md](verified/README.md)). Generated code is
+  unchanged.
+- The operation proof now covers how the generated handler passes values from step to step (the
+  application gets the fields as read, with defaults, after validation), optional bodies (absent,
+  empty, `null` and malformed), JSON Lines items (an item that fails never reaches the
+  application, and nothing after it does), and replies that cannot be encoded (nothing is written
+  and `ResponseErrorHandler` gets the error). The proof that checks see the right values no
+  longer assumes it: it follows from Go's types. Reading a query list that is not exploded
+  (`tsgo.DecodeQueryList`) is proven. Generated code is unchanged.
 - The axioms of the proofs are shown not to contradict each other.
 - The proofs also pass with the nightly build of Dafny, which fixes the soundness bug of automatic
   induction. A few quantified variables now have their types written out, which both versions
   need.
+- A new test sends raw requests to a generated handler and checks the values the application gets,
+  the violations of refused requests and the response a client reads.
 - New tests compare `tsgo.MatchesRoute` with the route model, and check that every variant of a
   generated union is skipped only for values it would not decode.
 - New fuzz tests check the header readers and writers against the proven properties, and the

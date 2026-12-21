@@ -303,6 +303,24 @@ module GoModel {
     }
   }
 
+  // The JSON value json.Marshal writes for g: a string's invalid bytes as U+FFFD, a float as the
+  // decimal that reads back as the same float.
+  function JsonOf(g: GoValue): Value {
+    match g
+    case GString(b) => VString(Utf8Decode(b))
+    case GSlice(n) => VArray(n)
+    case GInt(x) => VNumber(x as real)
+    case GBig(r) => VNumber(r)
+    case GFloat(f) => VNumber(f)
+  }
+
+  // Every value of a Go type has JSON, which encodes it.
+  lemma JsonOfEncodes(t: GoType, g: GoValue)
+    requires WellTyped(t, g)
+    ensures Encodes(t, g, JsonOf(g))
+  {
+  }
+
   // A decoded value is a value of its type, and the value it was decoded from is an encoding
   // of it: so what holds for every encoding of every value holds for decoded values.
   lemma DecodedIsEncoded(t: GoType, v: Value, g: GoValue)

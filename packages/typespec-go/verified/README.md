@@ -156,6 +156,49 @@ With `CollectErrors`, all inputs that do not decode are reported, in order; with
 A JSON Lines body is read by the application, so its invalid items are reported after the
 application ran.
 
+**A whole operation, with its values.** `HandlerCorrect` takes the outcome of each step as given.
+`OperationSpec` gives each outcome its meaning: a parameter means what its header lines mean (RFC
+9110 lists for list headers), the body means `ObjectSpec.Meaning`, the defaults are filled in as
+`DefaultsSpec.FilledField` says, the violations are `ValidateSpec.MemberFindings` with the
+patterns as declared, and a client reads the response as `ObjectSpec.Meaning` says.
+
+It also models how the generated handler moves values from step to step (`GoData`): each step of
+`Handler.Plan` writes into the fields, and the application gets the fields as they are when
+`Call` runs. So the order of the steps is part of what is proven, not taken as given.
+`Operation.Emit` is the code the proven generators emit for an operation. `Operation.OperationCorrect`
+joins `HandlerCorrect` with the theorems of each step (`Params.ListCorrect`, `Objects.DecodeCorrect`,
+`Defaults.MemberCorrect`, `Validate.MembersCorrect`, `Validate.ValueCorrect`,
+`Checks.PrintedFaithful`, `Objects.ResponseCorrect`). For every operation and every request, the
+generated handler does exactly what `OperationSpec.Expected` says, with the values. In plain words:
+
+- `ApplicationGetsMeanings`: the application only gets requests whose parameters and body have a
+  meaning, and it gets exactly those values with their defaults filled in, at every depth. They
+  have no violations.
+- `RefusedForEveryViolation`: a request that was read but has violations is refused with all of
+  them, at their paths, in order, and nothing else happens.
+- `ClientReadsReply`: a client reads a written response as the value the application returned
+  (with the unset properties that are written as null read as null). With `ValidateResponses`, that
+  value has no violations.
+- `FieldsHeld`: the fields that `Validate` checks and the fields the application gets are the
+  fields as read, with their defaults filled in. A plan that applied the defaults before reading,
+  or after validating, fails this proof.
+- Optional bodies (`BodyMeaning`): a body is absent only when the request has no `Content-Type`
+  and no bytes. An empty body with a media type, `null` for a model, and JSON that cannot be read
+  are refused. A body with bytes but no `Content-Type` is refused before it is read.
+- `StreamItemsSafe`: each item of a JSON Lines body that the application gets has a meaning, its
+  defaults filled in, and no violations. After the first line that fails, the application gets
+  nothing more.
+- `EncodingFailureHandled`: a reply that `MarshalJSON` cannot encode (a NaN float, say) writes
+  nothing, and goes to `ResponseErrorHandler` (`Handler.EncodingFailuresHandled`).
+
+The checks run on Go values, and the specification checks JSON. `Validate.Typed` states only that
+each value has its Go type, and `Validate.TypedSameValues` proves from it that the checks see
+the JSON that Go writes for the value. `Checks.SentReports` proves that this JSON has the same
+violations as the JSON the client sent.
+
+`AssumedHolds` shows that the hypotheses can all hold together, for an operation with a list
+header, an optional header with a default and a JSON body.
+
 **The JSON of models.** `Objects.GenDecl` gives the statements of `MarshalJSON` and `UnmarshalJSON`.
 
 - `DecodeCorrect`: for every JSON value, decoding gives exactly the value the JSON means
@@ -429,6 +472,8 @@ still passes.
 | `Routes.dfy` | The route planner (`Plan`) and the proofs. | No: proven. |
 | `HandlerSpec.dfy` | What can go wrong with a request (`World`), what must happen (`Expected`), and what the Go code of each step does (`Do`). | Yes: specification, and model of the generated Go. |
 | `Handler.dfy` | The steps of a handler (`Plan`) and the proofs. | No: proven. |
+| `OperationSpec.dfy` | What an operation does with a request, with the values (`Expected`), and how the generated handler passes values between its steps (`GoWorld`, `GoData`). | Yes: specification, and model of the generated Go. |
+| `Operation.dfy` | The code the proven generators emit for an operation (`Emit`), and the proof that its handler does what `OperationSpec.Expected` says (`OperationCorrect`). | No: proven. |
 | `ObjectSpec.dfy` | What the JSON of a type means (`Meaning`), JSON Merge Patch (`Patched`), the assumptions about the codecs of scalars (`Lawful`), and what the runtime and the generated statements do (`Decode`, `Encode`). | Yes: specification, and model of the Go code. |
 | `Objects.dfy` | The generator of `MarshalJSON` and `UnmarshalJSON` bodies (`GenDecl`), the checks of names, and the proofs. | No: proven. |
 | `DefaultsSpec.dfy` | What applying defaults means (`Filled`), which values a default can decode to (`Pattern`), and what the generated statements do (`RunMethod`). | Yes: specification, and model of the generated Go. |
@@ -481,8 +526,9 @@ Each piece is small and mirrors the code it describes, so it can be checked by r
 ### What the theorems assume
 
 The theorems are joined where one proves what another assumes (`Server.ServerRoutes`,
-`Checks.ValidationFromText`, `Unions.UnionChoice`). These assumptions remain. Each one is about
-code outside the proven generators, and each one is tested:
+`Checks.ValidationFromText`, `Unions.UnionChoice`, `Operation.OperationCorrect`). These
+assumptions remain. Each one is about code outside the proven generators or about the
+application's values, and each one is tested or bounded:
 
 | Assumption | Where | What it says | Tested by |
 |---|---|---|---|
@@ -494,6 +540,9 @@ code outside the proven generators, and each one is tested:
 | `ExactText` | `ScalarSpec` | The runtime reads exactly the numbers within its limits of digits and exponent, and refuses the others. | `test/scalars.test.ts` |
 | IEEE rounding | `Spec.RoundBinary` | The four facts hold of float32 and float64 (`Consistency.dfy`: they cannot contradict each other). | `runtime/gomodel_test.go` |
 | How ServeMux reads a path | `TemplateSpec.MuxPath`, `NoSlashSegment` | The segments it matches, each unescaped; `tsgo.Routable` refuses `%2F`. | `test/routes.test.ts`, `test/templates.test.ts` |
+| Go's types | `Operation.OperationCorrect` (`Validate.Typed(sites, view)`) | The Go value at each site of a check has the Go type of that site. The Go compiler enforces this. (`Validate.ValidationCorrect` still takes `SameValues`; `TypedSameValues` proves it from `Typed`.) | The Go compiler |
+| The Go runtime as modelled | `OperationSpec` (`View`, `GoParam`, `GoBody`, `GoItem`, `Put`) | `tsgo.DecodeHeaderValue`, `tsgo.DecodeHeaderArray`, `tsgo.DecodeBody` and the JSON Lines reader return what the model says; a step changes only the fields the model says. | `test/operation.test.ts`, `test/handler.test.ts` |
+| The reply has JSON | `Operation.OperationCorrect` (`Proper`) | The application returns a value whose leaves can be written. Go's types give the rest. Without this contract, a reply that cannot be encoded is still handled: nothing is written and `ResponseErrorHandler` gets it (`EncodingFailureHandled`). | `test/handler.test.ts`, `test/operation.test.ts` (a NaN reply) |
 
 The other hypotheses of the theorems are checked by the emitter before it uses a result: a plan
 was found (`Plan(...).Some?`, `Lower(...).Ok?`, `Rank(...).Some?`), or the input is well formed
@@ -513,9 +562,17 @@ diagnostic or stops with an internal error; it never generates code from it.
 - **Trying a variant.** The union theorems take the outcome of each variant as given: whether it
   decodes, is valid, and writes back the same JSON. They also take as given the JSON kinds that
   each codec reads, and how a model writes its properties.
-- **What a handler step does.** The order of the steps is proven; that a step decodes its parameter
-  correctly is not. Middlewares and the authentication hook are application code: a middleware can
-  change a request after it was validated.
+- **Readers of path, query and cookie parameters, and the codecs of parameter texts.**
+  `Operation.OperationCorrect` takes what they read as given (`OperationSpec.Elsewhere`, `text`).
+  The header readers, and everything after the reading, are proven. Of the query readers,
+  `tsgo.DecodeQueryList` (a list that is not exploded) is proven to read back what a client
+  writes (`Uris.QueryListReadBack`), including keys and items that need escaping. Middlewares and the
+  authentication hook are application code: a middleware can change a request after it was
+  validated.
+- **Form and multipart bodies, and the JSON Lines reader.** `OperationSpec` reads a JSON body,
+  absent or present, and JSON Lines items as the model of the reader gives them. The reader itself
+  (lines, their limits) and streamed responses are checked by fuzz tests
+  (`runtime/streamfuzz_test.go`).
 - **What a default value decodes to.** The proofs take as given that its JSON decodes to the value
   `Pattern` describes.
 - **The codecs of scalars, enums and unions inside models.** The theorems about the JSON of models
@@ -564,6 +621,13 @@ sits outside them:
 - `test/handler.test.ts` sends requests to generated handlers for every combination of outcomes
   (authentication, each input, the constraints, the reply, the server options), and compares what
   happens with `HandlerSpec.Expected`.
+- `test/operation.test.ts` sends raw requests to a generated handler: list headers split over
+  lines, defaults at every depth (one that breaks its own constraint, to show that defaults come
+  before the checks), every violation of a request, and inputs that cannot be read. It also sends
+  optional bodies that are absent, empty, `null` and malformed, JSON Lines bodies whose items fail
+  (by their JSON, or by a default that breaks a constraint), and a reply with a NaN float. It
+  compares what the application gets, the violations, and the JSON a client reads with the
+  outcomes the declarations call for.
 - `test/objects.test.ts` decodes random JSON with random models, also JSON with missing, repeated,
   null, undeclared and mistyped members, and compares what Go accepts and writes back with
   `ObjectSpec`. It checks `Patched` against the examples of RFC 7396.
@@ -576,7 +640,8 @@ sits outside them:
   does not declare never decodes, so a variant is skipped only where it would fail.
 - `test/uris.test.ts` compares `UriSpec.Expand` with the examples of RFC 6570, sends the
   expansions of random templates to generated servers and compares the bound values with the
-  model, compares thousands of raw reads with `Receive`, and checks the owners of query names.
+  model, compares thousands of raw reads with `Receive`, and checks the owners of query names. It
+  compares `tsgo.DecodeQueryList` with `UriSpec.GoReadQueryList` on random raw queries.
 - `test/scalars.test.ts` decodes boundary and random numbers with the Go code generated for every
   numeric scalar and encoding, and compares what Go holds and writes with `ScalarSpec`, in exact
   rational arithmetic.

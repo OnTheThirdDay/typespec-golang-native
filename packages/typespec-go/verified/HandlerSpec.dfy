@@ -32,7 +32,9 @@ module HandlerSpec {
   }
 
   // What the application returns: an error, a value that is no response of the operation, or one.
-  datatype Reply = Error | NoResponse | Response(valid: bool, stream: bool)
+  // encodes: its body can be encoded (the generated Visit method encodes it before it writes
+  // anything).
+  datatype Reply = Error | NoResponse | Response(valid: bool, stream: bool, encodes: bool)
 
   // Everything the outcome of a request depends on. inputs[i]: parameter i is present if it is
   // required, and decodes. valid: the request with its defaults meets its constraints.
@@ -60,7 +62,7 @@ module HandlerSpec {
     | Invalid                            // RequestErrorHandler: constraint violations
     | Called(request: Request)           // the middlewares and the application run
     | BadStream                          // RequestErrorHandler: an invalid item of a Stream body
-    | Failed                             // ResponseErrorHandler
+    | Failed                             // ResponseErrorHandler, before anything is written
     | InvalidResponse                    // ResponseErrorHandler
     | Written                            // the response is written
     | Streamed(validated: bool)          // the response is written item by item
@@ -110,6 +112,7 @@ module HandlerSpec {
     else if !w.reply.Response? then Failed
     else if w.validateResponses && !w.reply.valid then InvalidResponse
     else if op.streamsResponse && w.reply.stream then Streamed(w.validateResponses)
+    else if !w.reply.encodes then Failed
     else Written
   }
 
@@ -198,7 +201,10 @@ module HandlerSpec {
       if !st.typed then Stop(st, Broken)
       else if w.reply.Response? && w.reply.stream then Stop(st, Streamed(w.validateResponses))
       else st
-    case WriteResponse => if !st.typed then Stop(st, Broken) else Stop(st, Written)
+    case WriteResponse =>
+      if !st.typed then Stop(st, Broken)
+      else if w.reply.Response? && !w.reply.encodes then Stop(st, Failed)
+      else Stop(st, Written)
   }
 
   function Run(steps: seq<Step>, op: Op, w: World, st: State): State

@@ -94,6 +94,12 @@ module ValidateSpec {
       else open(n, v)
   }
 
+  // The JSON value of the Go value at each site with constraints (view): what json.Marshal
+  // writes for it.
+  ghost function JsonView(sites: seq<Site>, view: (nat, Val) -> GoModel.GoValue): (nat, Val) -> Spec.Value {
+    (n: nat, v: Val) => if n < |sites| && sites[n].Constraints? then GoModel.JsonOf(view(n, v)) else Spec.VNumber(0.0)
+  }
+
   // ------------------------------------------------------------------ the specification
 
   // Every violation in a value of a shape, at its path: parents before children, children in

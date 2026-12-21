@@ -374,4 +374,62 @@ module UriSpec {
   predicate Takes(n: Names, key: string) {
     match n case Except(ns) => key !in ns case Only(ns) => key in ns
   }
+
+  // ------------------------------------------------------------------ query lists that are not exploded
+
+  // url.QueryUnescape: + is a space, %XY the byte XY. None: a % without two hexadecimal digits.
+  function QueryDec(s: string): Option<string> {
+    if |s| == 0 then Spec.Some("")
+    else if s[0] == '+' then (var r := QueryDec(s[1..]); if r.Some? then Spec.Some([' '] + r.value) else Spec.None)
+    else if s[0] != '%' then (var r := QueryDec(s[1..]); if r.Some? then Spec.Some([s[0]] + r.value) else Spec.None)
+    else if !Triplet(s) then Spec.None
+    else (var r := QueryDec(s[3..]); if r.Some? then Spec.Some([(FromHex(s[1]).value * 16 + FromHex(s[2]).value) as char] + r.value) else Spec.None)
+  }
+
+  // strings.Cut(field, "="): the text before the first =, and after it ("" without one).
+  function CutAt(s: string, sep: char): (string, string) {
+    if |s| == 0 then ("", "")
+    else if s[0] == sep then ("", s[1..])
+    else var r := CutAt(s[1..], sep); ([s[0]] + r.0, r.1)
+  }
+
+  // Each item unescaped. None: one has a bad escape.
+  function QueryItems(raw: seq<string>): Option<seq<string>> {
+    if |raw| == 0 then Spec.Some([])
+    else
+      var x := QueryDec(raw[0]);
+      var rest := QueryItems(raw[1..]);
+      if x.Some? && rest.Some? then Spec.Some([x.value] + rest.value) else Spec.None
+  }
+
+  datatype ListRead = LAbsent | LItems(items: seq<string>) | LError
+
+  // tsgo.DecodeQueryList on the fields of the raw query, in order: a key with a bad escape is an
+  // error; the field whose key is the name gives the items, its value split at literal commas,
+  // each unescaped; a second such field is an error.
+  function GoQueryList(fields: seq<string>, name: string, found: Option<seq<string>>): ListRead
+    decreases |fields|
+  {
+    if |fields| == 0 then (if found.Some? then LItems(found.value) else LAbsent)
+    else
+      var kv := CutAt(fields[0], '=');
+      var key := QueryDec(kv.0);
+      if key.None? then LError
+      else if key.value != name then GoQueryList(fields[1..], name, found)
+      else if found.Some? then LError
+      else
+        var items := QueryItems(Split(kv.1, ','));
+        if items.None? then LError else GoQueryList(fields[1..], name, items)
+  }
+
+  function GoReadQueryList(raw: string, name: string): ListRead { GoQueryList(Split(raw, '&'), name, Spec.None) }
+
+  // How a client writes a list that is not exploded ({?name}, RFC 6570 3.2.8): the name, =, and
+  // the items joined with commas, each with every character but the unreserved ones
+  // percent-encoded. An empty list is undefined: nothing is written.
+  function QueryListField(name: string, xs: seq<string>): string
+    requires Bytes(name) && forall x <- xs :: Bytes(x)
+  {
+    Enc(Simple, name) + "=" + Join(seq(|xs|, i requires 0 <= i < |xs| => Enc(Simple, xs[i])), ',')
+  }
 }
