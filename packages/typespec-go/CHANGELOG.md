@@ -10,6 +10,17 @@ change the generated Go API, its wire behaviour or its runtime. Packages that sh
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-23
+
+No changes to generated code or runtime behaviour.
+
+### Documentation
+
+- The README is an overview: design, installation, a quick start, capabilities, the scope of the
+  proofs and performance. The reference material it held (options, type mappings, validation,
+  the server, errors, diagnostics, shared packages) is unchanged, in
+  [docs/](docs/README.md).
+
 ## [0.4.2] - 2026-12-22
 
 ### Fixed
@@ -224,7 +235,7 @@ generated code uses them.
 
 ### Added
 
-- Readable validation diagnostics (see [Diagnostics](README.md#diagnostics)).
+- Readable validation diagnostics (see [Diagnostics](docs/diagnostics.md)).
   - Runtime APIs: `tsgo.Diagnose`, `tsgo.DiagnoseRequest`, `Report` (`Problems`, `Generated`,
     `Add`, `Suppress`, `WriteProblem`), `Diagnostic.Format`, `tsgo.FormatPath`,
     `tsgo.DiagnosticRequestErrorHandler`, and the diagnostic source contract
