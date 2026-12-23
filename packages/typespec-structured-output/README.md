@@ -7,7 +7,7 @@ A TypeSpec emitter that writes JSON Schemas for
 
 Each schema is the same, down to key order, as the schema Pydantic v2 and the OpenAI Python SDK
 send for the equivalent Pydantic model (`client.responses.parse(text_format=Model)`). The exact
-rules are in the [Pydantic compatibility profile](../../docs/pydantic-compatibility-profile.md)
+rules are in the [Pydantic compatibility profile](https://github.com/OnTheThirdDay/typespec-golang-native/blob/master/docs/pydantic-compatibility-profile.md)
 (version 3; its migration notes list the output changes from version 2).
 
 ## Installation
@@ -141,7 +141,7 @@ every layout.
 2. **Strict transformation.** In `strict` mode, it applies a port of the SDK's
    `_ensure_strict_json_schema`, including its `$ref` unravelling and key order.
 3. **Target validation.** A separate check validates the result against the
-   [OpenAI profile](../../docs/openai-profile.md):
+   [OpenAI profile](https://github.com/OnTheThirdDay/typespec-golang-native/blob/master/docs/openai-profile.md):
    * the keywords allowed for each type, and the supported formats;
    * the root is an object, without `anyOf`;
    * every property is required, and every object has `additionalProperties: false`;
@@ -161,16 +161,10 @@ Every decorator on a type that is emitted must be supported. An unsupported one 
 `@JsonSchema.uniqueItems`) is an error, so no constraint is lost. When compilation fails, schemas
 from an earlier run are removed.
 
-## Tests
+## Documentation
 
-* `test/fixtures/*`: TypeSpec/Pydantic pairs, compared with committed output of Pydantic 2.14.4
-  and openai 3.59.0 in both schema modes. They include ports of the models in the OpenAI SDK's
-  own `test_pydantic.py`. Further fixtures must be rejected with the expected diagnostics.
-* `test/oracle.test.ts`: the keywords of each property match the official `@typespec/json-schema`
-  emitter.
-* `npm run refresh:pydantic-fixtures` (at the repository root) regenerates the reference output
-  with `tools/pydantic-reference/generate.py`. It needs Python; the tests do not.
-* `npm run test:openai` (optional, needs `OPENAI_API_KEY`) submits the emitted schemas to the
-  OpenAI API. Each is reported as accepted, rejected or unverified (authentication, quota or
-  infrastructure problems). It exits 0 only if all are accepted. See
-  [openai-profile.md](../../docs/openai-profile.md).
+* [Pydantic compatibility profile](https://github.com/OnTheThirdDay/typespec-golang-native/blob/master/docs/pydantic-compatibility-profile.md) and
+  [OpenAI target profile](https://github.com/OnTheThirdDay/typespec-golang-native/blob/master/docs/openai-profile.md).
+* [Testing](https://github.com/OnTheThirdDay/typespec-golang-native/blob/master/packages/typespec-structured-output/docs/testing.md): the Pydantic fixtures, the
+  comparison with `@typespec/json-schema` and the optional check against the OpenAI API.
+* [Changelog](https://github.com/OnTheThirdDay/typespec-golang-native/blob/master/packages/typespec-structured-output/CHANGELOG.md).
