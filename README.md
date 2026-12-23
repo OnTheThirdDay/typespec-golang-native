@@ -4,7 +4,7 @@ This repository has two independent [TypeSpec](https://typespec.io) 1.18 emitter
 
 | Package | npm | Output | Docs |
 |---|---|---|---|
-| [`@onthethirdday/typespec-go`](packages/typespec-go) | [![npm](https://img.shields.io/npm/v/@onthethirdday/typespec-go)](https://www.npmjs.com/package/@onthethirdday/typespec-go) | Go code: a strict HTTP server on `net/http` (Go ≥ 1.24), models, serialization (JSON, XML, multipart, forms, SSE, JSON Lines), defaults and validation. | [README](packages/typespec-go/README.md) · [Changelog](packages/typespec-go/CHANGELOG.md) |
+| [`@onthethirdday/typespec-go`](packages/typespec-go) | [![npm](https://img.shields.io/npm/v/@onthethirdday/typespec-go)](https://www.npmjs.com/package/@onthethirdday/typespec-go) | Go code: a strict HTTP server on `net/http` (Go ≥ 1.24), models, serialization (JSON, XML, multipart, forms, SSE, JSON Lines), defaults and validation. | [README](packages/typespec-go/README.md) · [Reference](packages/typespec-go/docs/README.md) · [Changelog](packages/typespec-go/CHANGELOG.md) |
 | [`@onthethirdday/typespec-structured-output`](packages/typespec-structured-output) | [![npm](https://img.shields.io/npm/v/@onthethirdday/typespec-structured-output)](https://www.npmjs.com/package/@onthethirdday/typespec-structured-output) | JSON Schemas for OpenAI Structured Outputs, the same as Pydantic 2.14.4 with openai 3.59.0 produces. | [README](packages/typespec-structured-output/README.md) · [Changelog](packages/typespec-structured-output/CHANGELOG.md) |
 
 Each package has its own version and changelog. [RELEASING.md](RELEASING.md) describes how they
